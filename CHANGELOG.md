@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.6.42 – 2026-12-15
+- A chamfer is now its own feature, "Chamfer or countersink", and gets the
+  End brush with the 45° tip. Its 90° point seats in a 45° chamfer. The steps
+  say to run it along the centreline of a narrow pocket or slot, so the tip
+  works both sides at once, and to measure the chamfer afterwards. Before,
+  "line marks on a 0.17x45 chamfer" around an 8.9 × 2.54 mm pocket in SS316 was
+  read as a groove and got a Ø6 surface brush. The 45° End brush is what did
+  the job at the customer.
+- "Line marks" is read as a tool-mark job. A "chamfer cutter" or a burr "after
+  chamfering" does not make the job a chamfer job.
+- New tested application: SS316 pocket chamfer 0.17 × 45°, UF6750 (#1200, 45°
+  tip), 9,500 RPM, 600 mm/min, engagement 0.05 mm, wet. Line marks from the
+  chamfer cutters removed and the finish accepted (NOGA field trial, Dec 2026).
+  It is listed first under "Similar applications" for this job.
+
 ## 1.6.41 – 2026-11-18
 - A depth is no longer read as a hole size. "Cross hole is 1.625" deep" came
   out of the reading twice: as the 41.3 mm depth and again, unconverted, as a

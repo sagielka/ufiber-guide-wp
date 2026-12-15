@@ -14,7 +14,7 @@ const APP = {
   ws: null, rec: null, 
   fx: null, fixCtx: null, parsed: null, cbStep: 0, cbTimer: null,
 };
-const APP_VERSION = '1.6.41';      /* kept in step with the WordPress plugin by build_release.py */
+const APP_VERSION = '1.6.42';      /* kept in step with the WordPress plugin by build_release.py */
 const APP_BUILT = '2026-10-04';
 const newState = () => ({ task: null, feature: null, material: null, sub: null, burr: 'light', dims: {}, machine: { type: 'mc', maxRpm: null, iface: null, coolant: true, uneven: false }, override: {} });
 
@@ -68,6 +68,7 @@ const GLYPH = {
   hard: G_('<path d="M16 3l10 9-10 17L6 12z"/><path d="M6 12h20M12 12l4 17 4-17"/>'),
   face: G_('<path d="M3 20l8-6h18l-8 6z"/><path d="M3 20v5h18v-5M21 25l8-6v-5"/>'),
   edge2: G_('<path d="M4 26h16a6 6 0 0 0 6-6V8"/><path d="M26 8l-3 3M26 8l3 3"/>'),
+  chamfer: G_('<path d="M4 27V5h16l8 8v14z"/><path d="M20 5l8 8" stroke-dasharray="2 2"/>'),
   hole: G_('<ellipse cx="16" cy="12" rx="8" ry="3"/><path d="M8 12v12a8 3 0 0 0 16 0V12"/>'),
   cross: G_('<path d="M10 3v26M18 3v26"/><path d="M18 13h11M18 19h11"/>'),
   bore: G_('<circle cx="16" cy="16" r="11"/><circle cx="16" cy="16" r="6"/>'),

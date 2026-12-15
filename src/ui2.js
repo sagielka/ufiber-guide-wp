@@ -12,7 +12,7 @@ const TASK_HINT = {
   edge: 'Small, even radius on sharp edges', marks: 'Cutter marks, scallops, Ra targets', polish: 'Uniform finish on a face or form',
   id_finish: 'Polish or clean the inside of a bore', hard: 'Diamond stones for carbide, >55 HRC, EDM',
 };
-const FEATURE_GLYPH = { face: 'face', edge: 'edge2', hole: 'hole', cross: 'cross', bore: 'bore', groove: 'groove', radius: 'radius', small: 'small', thread: 'thread' };
+const FEATURE_GLYPH = { face: 'face', edge: 'edge2', chamfer: 'chamfer', hole: 'hole', cross: 'cross', bore: 'bore', groove: 'groove', radius: 'radius', small: 'small', thread: 'thread' };
 const SUGGEST_FEATURE = { deburr_mill: 'edge', edge: 'edge', marks: 'face', polish: 'face', hard: 'small' };
 
 function home() {
@@ -222,6 +222,7 @@ function dimsStep(st) {
   else if (f === 'bore') h += numField('dMain', 'Bore diameter', lenVal(d.main), '') + numField('dDepth', 'Bore depth (optional)', lenVal(d.depth), '');
   else if (f === 'hole') h += numField('dHole', 'Hole diameter', lenVal(d.hole), '') + numField('dW', 'Width of the area with holes (optional)', lenVal(d.width), 'For a field of holes, the brush covers them in passes.');
   else if (f === 'groove') h += numField('dG', 'Groove or slot width', lenVal(d.groove), 'The tool must be narrower than this.') + numField('dDepth', 'Groove depth (optional)', lenVal(d.depth), '');
+  else if (f === 'chamfer') h += '<p class="small muted" style="max-width:640px">The 45° End brush works chamfers up to about 2 mm. For a larger chamfer along an open edge, pick "External edge or contour" for a surface brush.</p>';
   else if (f === 'small') h += numField('dW', 'Feature width', lenVal(d.width), 'Under 5 mm → Point brush; 5 mm and up → End brush.');
   else h += numField('dW', f === 'edge' ? 'Width of the edge band or wall (optional)' : 'Width of the surface to treat', lenVal(d.width), 'Brush diameter ≈ 1.5–2× this width.');
   if (mode === 'deburr') h += `<div class="field" style="max-width:640px"><label>How big is the burr?</label><div class="burr-pick">${[['light', 'Light', 'Bends with a fingernail'], ['medium', 'Medium', 'Visible, a bit stiff'], ['heavy', 'Heavy', 'Thick, >0.2 mm at the root']].map(([k, t, s]) => `<button data-burr="${k}" aria-pressed="${st.burr === k}">${BURR_SVG[k]}<span><b>${t}</b><br><span class="small muted">${s}</span></span></button>`).join('')}</div></div>`;

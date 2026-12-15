@@ -19,7 +19,7 @@ const SHARE = (() => {
      point). Setups with grades, overrides or a replaced competitor code still
      use the long form, and old links keep working. */
   const T2 = { deburr_mill: 'dm', deburr_drill: 'dd', crosshole: 'ch', edge: 'eb', marks: 'tm', polish: 'po', id_finish: 'id', hard: 'hd' };
-  const F2 = { face: 'fa', edge: 'ed', hole: 'ho', cross: 'cr', bore: 'bo', groove: 'gr', radius: 'ra', small: 'sm', thread: 'th' };
+  const F2 = { face: 'fa', edge: 'ed', hole: 'ho', cross: 'cr', bore: 'bo', groove: 'gr', radius: 'ra', small: 'sm', thread: 'th', chamfer: 'cf' };
   const M2 = { carbon: 'cs', stainless: 'ss', hardened: 'hs', castiron: 'ci', aluminum: 'al', brass: 'br', copper: 'cu', titanium: 'ti', hrsa: 'hr', plastic: 'pl', carbide: 'ca', other: 'ot' };
   const S2 = { annealed: 'a', treated: 't', aust: 'a', mart: 'm', le55: 'l', gt55: 'g', grey: 'g', pearl: 'p', wrought: 'w', cast: 'c', hisi: 'h', ni: 'n', co: 'c', fe: 'f' };
   const C2 = { mc: 'mc', lathe: 'la', lathe0: 'l0', dedicated: 'de', air: 'ai', swiss: 'sw', robot: 'ro', hand: 'ha' };

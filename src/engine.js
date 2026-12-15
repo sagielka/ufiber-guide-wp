@@ -167,6 +167,7 @@ const TASKS = {
 const FEATURES = {
   face:   'Flat surface / face',
   edge:   'External edge or contour',
+  chamfer:'Chamfer or countersink',
   hole:   'Hole edge on a face',
   cross:  'Cross hole / intersecting bore',
   bore:   'Internal bore (ID)',
@@ -235,6 +236,7 @@ function recommend(st) {
   let fam;
   if (st.task === 'hard' || st.material === 'carbide' || (st.material === 'hardened' && st.sub === 'gt55' && mode === 'polish')) fam = 'diamond';
   else if (feature === 'cross' || feature === 'bore') fam = 'crossOrShank';
+  else if (feature === 'chamfer') fam = 'endAngled';   // the 90° tip seats in a 45° chamfer (FT29: SS316 0.17×45° pocket chamfer)
   else if (feature === 'groove') fam = 'groove';
   else if (feature === 'small') fam = 'small';
   else fam = 'surface';
@@ -363,7 +365,7 @@ function recommend(st) {
       const size = ov.dia && POINT[ov.dia] ? ov.dia : ([1, 1.5, 2, 2.5, 3].filter(x => x <= (w || 3)).pop() || 1);
       return finishPoint(R, st, size, grit, mat, mode, machine, maxRpm);
     }
-    return finishEnd(R, st, grit, mat, mode, machine, maxRpm, fam === 'endAngled');
+    return finishEnd(R, st, grit, mat, mode, machine, maxRpm, fam === 'endAngled', { chamfer: feature === 'chamfer' });
   }
 
   /* ======================================================
@@ -689,16 +691,24 @@ function finishEnd(R, st, grit, mat, mode, machine, maxRpm, angled, ctx = {}) {
   const SFe = sfEnd({ row, mode, hand, maxRpm });
   R.notes.push(...SFe.notes); R.dataChecks = SFe.checks;
   R.params = { rpm: SFe.rpm, rpmLo: SFe.rpmRange[0], rpmHi: SFe.rpmRange[1], rpmMax: MAX_RPM.end, feed: SFe.feed, feedRange: SFe.feedRange, engage: { label: hand ? 'Contact' : 'Engagement', value: hand ? 'Light' : SFe.eng, unit: hand ? '' : 'mm', note: hand ? 'Light, controlled contact.' : `NOGA table ${SFe.engRange[0]}–${SFe.engRange[1]} mm — start at the low end.` }, passes: SFe.passes, direction: 'Either', coolant: SFe.cool };
-  R.steps = ['Start rotation clear of the part.', 'Bring the brush face onto the surface with light contact.', angled ? 'Use the pointed tip to reach into corners and along sharp edges.' : 'Move steadily along the edge or across the area.', 'Return pass in the opposite direction.', 'Lift off before stopping.'];
+  const chamfer = angled && ctx.chamfer;
+  R.steps = chamfer
+    ? ['Start rotation clear of the part.', 'Bring the 90° tip down onto the chamfer with light contact, moving as you touch on — never plunge and dwell.', 'Follow the chamfer. In a slot or pocket narrower than about 4 mm, run on the centreline: the tip seats in both chamfers at once, and at a round end it sits in the chamfer like a countersink.', 'Return pass in the opposite direction.', 'Lift off before stopping.']
+    : ['Start rotation clear of the part.', 'Bring the brush face onto the surface with light contact.', angled ? 'Use the pointed tip to reach into corners and along sharp edges.' : 'Move steadily along the edge or across the area.', 'Return pass in the opposite direction.', 'Lift off before stopping.'];
   R.why = [
     { t: `Why an End brush${angled ? ' (angled)' : ''}`, d: angled ? 'The 90° pointed tip gets into corners and tight recesses for selective deburring.' : 'Ø5 flat face gives even contact on small faces and edges — the go-to hand tool, also usable on CNC.' },
     { t: 'Why Ø5', d: ctx.groove ? `Fits your ${ctx.groove} mm groove.` : 'End brushes come in one Ø5 size with high bending strength.' },
+    ...(chamfer ? [{ t: 'Why the 45° tip on a chamfer', d: 'Its 90° point matches a 45° chamfer, so the fibers lie on the chamfer face instead of rolling over its edges. Keep the engagement low: on a small chamfer, more pressure rounds the edges before it improves the finish.' }] : []),
     { t: `Why #${grit}`, d: gritWhy(st, grit, mode) },
     { t: 'Why these speeds', d: hand ? 'NOGA limits hand-held end brushes to 1,000–3,000 RPM.' : `Low end of NOGA's End Brush table for ${sfLabel(row).toLowerCase()}. 12,000 RPM is the absolute maximum.` },
   ];
   R.watch = ['Max 12,000 RPM.', 'Not recommended with pneumatic tools.', 'The tip can be re-angled with a diamond disc on a lathe or spindle.'];
   R.alts.push({ label: angled ? 'Flat end brush' : '90° angled end brush', note: angled ? 'For broader flat areas.' : 'For corners and hard-to-reach spots.', ov: { family: angled ? 'end' : 'endAngled', grit } });
   R.alts.push({ label: 'Point brush', note: 'For features under 5 mm.', ov: { family: 'point', grit, dia: 2 } });
+  if (chamfer) {
+    R.watch.push('Measure the chamfer after brushing. If it grows or rounds, raise the feed and lower the engagement rather than changing to a coarser grit.');
+    R.notes.push('The 45° tip covers chamfers up to about 2 mm. For a larger chamfer along an open edge, a surface brush may be faster: choose "External edge or contour".');
+  }
   R.diagram = 'point';
   if (!hand) R.lower('medium', 'NOGA\'s End Brush feed and engagement values look copied from the Surface Brush table — confirm with NOGA.');
   return finalize(R, st);
@@ -972,14 +982,17 @@ function parseText(text) {
   const isCross = /(cross|intersect|crossing|t-?junction|side hole|radial hole|meets? (a|the) bore|opens? (in|into) the (?:[^.\n]|\.\d){0,30}(hole|bore)|(hole|drill\w*)(?:[^.\n]|\.\d){0,25}\bon the (od|o\.d\.|outer diameter|diameter))/i.test(t);
   if (isCross) { out.task = 'crosshole'; out.feature = 'cross'; }
   else if (/(?<!\p{L})(edm|wire[- ]?cut|recast)(?!\p{L})/iu.test(t) || out.material === 'carbide') out.task = 'hard';   // \b is ASCII-only: Czech "Předmět" (Subject:) read as EDM
-  else if (/(tool ?marks?|cutter ?marks?|mill(ing)? marks|\bra\b|roughness|scallop)/i.test(t)) out.task = 'marks';
+  else if (/(tool ?marks?|cutter ?marks?|mill(ing)? marks|line ?marks?|\bra\b|roughness|scallop)/i.test(t)) out.task = 'marks';
   else if (/(polish|mirror|shine|lustre|luster|finish(ing)? the surface)/i.test(t)) out.task = 'polish';
   else if (/(edge break|break the edge|round(ing)? (the )?edge|radius the edge|blend)/i.test(t)) out.task = 'edge';
   else if (/(inner|internal|inside) (diameter|bore|surface)|\bid\b/i.test(t) && !/burr/i.test(t)) { out.task = 'id_finish'; out.feature = 'bore'; }
   else if (/(drill(ed|ing)?|hole)/i.test(t) && /burr/i.test(t)) { out.task = 'deburr_drill'; out.feature = 'hole'; }
   else if (/burr|deburr/i.test(t)) out.task = 'deburr_mill';
   if (!out.feature) {
-    if (/(groove|slot|o-?ring|channel|keyway|dovetail|pocket)/i.test(t)) out.feature = 'groove';
+    // the chamfer is the surface to treat ("line marks on the 0.17x45 chamfer"), not the tool
+    // that made it ("chamfer cutter") or an earlier step ("burr after chamfering")
+    if (/(chamfer|countersink)(?!\s*(?:cutter|tool|mill|drill|ing|ed\b))/i.test(t)) out.feature = 'chamfer';
+    else if (/(groove|slot|o-?ring|channel|keyway|dovetail|pocket)/i.test(t)) out.feature = 'groove';
     else if (/(thread|tapped)/i.test(t)) out.feature = 'thread';
     else if (/(radius|curved|convex|concave|blend|3d surface|freeform)/i.test(t)) out.feature = 'radius';
     else if (/(face|flat|surface|plane|sealing|flange)/i.test(t)) out.feature = 'face';
