@@ -707,5 +707,25 @@ Direct:  346-224-3238`;
   ok('case titles have no broken characters ("Pipesï¼ˆSUS)")', (ctx.__CASES || []).length > 50 && !bad.length, bad);
 }
 
+/* ---- SS316 pocket chamfer 0.17x45°, line marks from chamfer cutters (Dec-2026) (1.6.42):
+   the guide said "groove" and gave a Ø6 surface brush; the 45° End brush did the job (NOGA-FT29) ---- */
+{
+  const mail = `150-200 HV, Required finish on chamfer area, Material: Stainless Steel 316
+Length 8.9 mm, width inside cavity 2.54 mm
+Now we are using 2 chamfer cutter roughing as well as finishing Dia2.3
+We are facing horizontal and vertical line mark on chamfer of 0.17 x45.`;
+  const st = E.newState(); Object.assign(st, E.parseText(mail));
+  eq('line marks on a chamfer are a tool-mark job on a chamfer', [st.task, st.feature, st.material], ['marks', 'chamfer', 'stainless']);
+  const R = E.recommend(st);
+  eq('a chamfer gets the 45° End brush, #800 to start (NOGA stainless polish)', [R.family, R.sku], ['endAngled', 'UF6550']);
+  ok('polishing speeds from NOGA\'s End Brush row, wet', R.params.rpm === 9500 && R.params.feed === 600 && /wet/i.test(R.params.coolant), R.params);
+  ok('the steps run the tip along the pocket centreline', R.steps.some(s => /centreline/.test(s)), R.steps);
+  const m = vm.runInContext('matchCases', ctx)(R, st, ctx.__CASES).map(c => c.id);
+  ok('the tested SS316 chamfer case is listed first', m[0] === 'NOGA-FT29', m);
+  eq('"after chamfering" and "chamfer cutter" are not the feature', [E.parseText('burr at hole edge after chamfering, EN4A rod').feature, E.parseText('burr on the edge left by the chamfer cutter').feature], ['hole', 'edge']);
+  const link = E.SHARE.encode ? E.SHARE.encode(st) : null;
+  if (link) ok('a chamfer setup survives a share link', E.SHARE.decode(link)?.feature === 'chamfer', link);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
