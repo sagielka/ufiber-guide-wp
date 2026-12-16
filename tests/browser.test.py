@@ -50,6 +50,8 @@ async def main():
         async with async_playwright() as p:
             browser = await p.chromium.launch()
             ctx = await browser.new_context(viewport={'width': 1280, 'height': 1000})
+            # the one-time 'New: CNC programs' pop-up (until Jan 2027) would cover the page: mark it seen
+            await ctx.add_init_script("try { localStorage.setItem('ufg_news_cnc', 'true') } catch (e) {}")
             await ctx.route('https://fonts.googleapis.com/**', lambda r: r.abort())
 
             sent = []

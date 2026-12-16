@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.8.0 – 2026-12-16
+- New: "CNC program" has its own tab in the top menu (in "More" on phones).
+  Pick the material and enter the main-bore diameter; the guide picks the
+  cross-hole brush with the same engine as "Find a tool" (grit can be
+  changed), then builds the same FANUC / SINUMERIK / OKUMA / MAZAK program
+  with speed and feed from the speeds calculator. A cross-hole job already
+  open in "Find a tool" carries over. Bores outside the cross-hole brush
+  range say which brush NOGA uses instead. "Speeds & feeds" has a
+  "CNC program" button for cross-hole brushes.
+- New: a one-time "New: ready-to-load CNC programs" pop-up for visitors,
+  shown once per device until 15 January 2027, not on shared setup links.
+
 ## 1.7.0 – 2026-12-16
 - New: a ready-to-load CNC program for the cross-hole brush. Under a cross-hole
   setup on a machining centre, "CNC program" builds a subprogram for FANUC
