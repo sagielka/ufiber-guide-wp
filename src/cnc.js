@@ -1,0 +1,438 @@
+/* ============================================================
+   UFIBER Guide — ready-to-load CNC program for the cross-hole brush
+   ------------------------------------------------------------
+   The same four controllers as NOGA MT's UBACK configurator:
+   FANUC (Macro B), SINUMERIK 840D, OKUMA OSP, MAZAK EIA/ISO.
+   The program is a parametric SUBPROGRAM: the customer's main
+   program sets the work offset, the tool and its length (measured
+   at the brush tip) and puts XY on the main-bore axis, then calls it.
+
+   Cycle (NOGA cross-hole procedure, noga.com resources):
+   insert stopped to 5 mm past the cross hole, start CW inside the
+   bore, pull back / push forward through the intersection N times,
+   stop fully, the same CCW, stop fully, withdraw stopped.
+   The program checks its own limits and stops with an alarm.
+   ============================================================ */
+
+const CNC_CTRL = {
+  FANUC: { name: 'FANUC', sub: 'Macro B · #vars · M99', ext: 'nc' },
+  SINUMERIK: { name: 'SINUMERIK 840D', sub: 'R-params · RET', ext: 'SPF' },
+  OKUMA: { name: 'OKUMA OSP', sub: 'VC-vars · RTS', ext: 'SSB' },
+  MAZAK: { name: 'MAZAK EIA/ISO', sub: '#vars · M99', ext: 'nc' },
+};
+const CNC_DEF = { ctrl: 'FANUC', prog: '8101', cool: 'M08', dwell: 2, safeZ: 10, entry: 1000 };
+const CNC_CLEAR = 5;            // mm past each side of the cross hole (NOGA)
+const CNC_GRIP = 30;            // mm of shank in the holder (NOGA)
+/* overall length L2 (catalogue 07-26): Ø3–Ø7 are 120 mm long in #1200 and finer */
+const cncLen = (dia, grit) => (CROSS[dia] ? (grit >= 1200 && [3, 5, 7].includes(dia) ? 120 : CROSS[dia].reach) : 120);
+/* where a cross-hole program applies: the cross-hole brush on a machining centre or a dedicated machine */
+const cncFits = (R, st) => R && R.family === 'crosshole' && !['lathe', 'swiss', 'robot', 'hand', 'air'].includes(st?.machine?.type);
+
+function cncMach() { return Object.assign({}, CNC_DEF, store.get('ufg_cnc', {})); }
+function cncPart(st) {
+  const d = st.dims || {};
+  const c = st.cnc || (st.cnc = {});
+  return {
+    depth: c.depth ?? d.depth ?? null,
+    main: c.main ?? d.main ?? null,
+    cross: c.cross ?? d.cross ?? null,
+    blind: !!c.blind, bottom: c.bottom ?? null,
+    shape: c.shape || 'T',
+    strokes: c.strokes || 2,
+  };
+}
+
+/* everything the generators need, in mm and mm/min, plus the checks the program will make */
+function cncContext(R, st) {
+  const M = cncMach(), P = cncPart(st), p = R.params;
+  const wet = !/air|dry/i.test(p.coolant || '') || /wet/i.test(p.coolant || '');
+  if (store.get('ufg_cnc', {}).cool === undefined) M.cool = wet ? 'M08' : '';
+  const L = cncLen(R.dia, R.grit.grit), max = CROSS[R.dia]?.max || 14000;
+  const errs = [], need = [];
+  if (!(P.depth > 0)) need.push('depth');
+  if (!(P.cross > 0)) need.push('cross');
+  if (!(P.main > 0)) need.push('main');
+  if (P.blind && !(P.bottom > 0)) need.push('bottom');
+  const far = (P.depth || 0) + (P.cross || 0) / 2 + CNC_CLEAR, near = (P.depth || 0) - (P.cross || 0) / 2 - CNC_CLEAR;
+  if (!need.length) {
+    if (p.rpm > max) errs.push(`${fmtN(p.rpm)} RPM is above the ${fmtN(max)} RPM maximum of this brush.`);
+    if (st.machine?.maxRpm && p.rpm > st.machine.maxRpm) errs.push(`${fmtN(p.rpm)} RPM is above your spindle's ${fmtN(st.machine.maxRpm)} RPM.`);
+    if (near <= 0) errs.push(`The stroke would start ${lenOut(-near)} ${lenU()} outside the bore. The cross hole must be at least ${lenOut(P.cross / 2 + CNC_CLEAR)} ${lenU()} deep (its radius + 5 mm), because the brush may only turn inside the bore.`);
+    if (P.blind && far > P.bottom - 1) errs.push(`The brush tip would reach ${lenOut(far)} ${lenU()}, closer than 1 mm to the bore bottom at ${lenOut(P.bottom)} ${lenU()}.`);
+    if (far > L - CNC_GRIP) errs.push(`The tip has to reach ${lenOut(far)} ${lenU()}, but this ${lenOut(L)} ${lenU()} brush leaves only ${lenOut(L - CNC_GRIP)} ${lenU()} below the 30 mm grip. Ask NOGA about the long version.`);
+    if (P.cross >= P.main) errs.push('The cross hole must be smaller than the main bore.');
+    else if (P.shape === 'X' && P.cross > 0.7 * P.main) errs.push(`For a hole that crosses on both sides, the cross hole should be at most 70% of the main bore (Ø${lenOut(0.7 * P.main)}).`);
+  }
+  return { M, P, R, p, L, max, far, near, errs, need, wet };
+}
+
+/* numbers in the program: mm, or inch when the guide is set to inches (the machine must then be in G20 / G70) */
+function cncNums(C) {
+  const k = isIn() ? 1 / 25.4 : 1, lp = isIn() ? 4 : 3;
+  const n = (v, dp) => { const s = (+v).toFixed(dp); return s.indexOf('.') >= 0 ? s.replace(/0+$/, '').replace(/\.$/, '.') : s + '.'; };
+  const len = v => n(v * k, lp), feed = v => n(v * k, isIn() ? 1 : 0), int = v => String(Math.round(v));
+  const t = v => String(+(v * k).toFixed(lp)), tf = v => String(+(v * k).toFixed(isIn() ? 1 : 0));   // plain numbers for comments
+  const { M, P, R, p } = C;
+  return {
+    unit: isIn() ? 'INCH' : 'MM', len, feed, int,
+    depth: len(P.depth), cross: len(P.cross), clear: len(CNC_CLEAR), rpm: int(p.rpm), fd: feed(p.feed), strokes: int(P.strokes),
+    entry: feed(M.entry), safe: len(M.safeZ), dwell: n(M.dwell, 1), max: int(C.max), bottom: P.blind ? len(P.bottom) : '0', L: len(C.L),
+    main: len(P.main), shape: P.shape === 'X' ? '1' : '0', grip: len(CNC_GRIP), one: len(1), top: len(1),
+    cool: (M.cool || '').trim().toUpperCase(),
+    head: [
+      `Brush: ${R.sku} / ${R.desc} - D${R.dia} #${R.grit.grit} cross-hole`,
+      `Main bore D${t(P.main)} - cross hole D${t(P.cross)} at Z-${t(P.depth)} - ${P.shape === 'X' ? 'crosses both sides' : 'T-hole'}${P.blind ? ' - blind bore' : ''}`,
+      `UFIBER Guide: ${int(p.rpm)} RPM - F${tf(p.feed)} - stroke ${t(P.cross + 2 * CNC_CLEAR)} - ${int(P.strokes)} strokes per direction - CW then CCW`,
+      `Coolant: ${String(p.coolant || '').replace(/[()]/g, '')}`,
+      `Units ${isIn() ? 'INCH - machine in inch mode' : 'MM'} - tool length = BRUSH TIP - Z0 = face where the main bore starts`,
+    ],
+    safety: [
+      'VERIFY all data. Dry run with the brush STOPPED first',
+      'Stop at once on vibration. Not for threaded or off-center bores',
+      'Burrs remain: add strokes, not stroke length - or raise RPM in 1000 steps to the max',
+    ],
+  };
+}
+
+function cncFanucLike(C, mazak) {
+  const N = cncNums(C), o = 'O' + (C.M.prog || '8101').replace(/\D/g, '').slice(0, 5).padStart(4, '0');
+  const cool = N.cool ? `${N.cool.padEnd(26)}(Coolant ON)` : '(No coolant code given - air or dry per NOGA row)';
+  return `%
+${o} (UFIBER CROSS-HOLE DEBURRING - SUBPROGRAM${mazak ? ' - MAZAK EIA' : ''})
+${N.head.map(h => `(${h})`).join('\n')}
+(Call from main after G90 G54 G43 H.. and XY on the bore axis: M98 P${o.slice(1)})
+(${N.safety[0]}. Controller: ${mazak ? 'MAZAK EIA/ISO - EIA mode, not MAZATROL' : 'FANUC'})
+${N.safety.slice(1).map(h => `(${h})`).join('\n')}
+
+(--- PARAMETERS ---)
+#100 = ${N.depth.padEnd(10)}(Z depth of the cross-hole centerline from Z0)
+#101 = ${N.cross.padEnd(10)}(Cross-hole diameter)
+#102 = ${N.clear.padEnd(10)}(Clearance past each side of the cross hole)
+#103 = ${N.rpm.padEnd(10)}(Spindle RPM)
+#104 = ${N.fd.padEnd(10)}(Stroke feed)
+#105 = ${N.strokes.padEnd(10)}(Strokes per rotation direction - one = pull back + push forward)
+#106 = ${N.entry.padEnd(10)}(Feed for moves inside the bore - brush STOPPED)
+#107 = ${N.safe.padEnd(10)}(Safe Z above the part)
+#108 = ${N.dwell.padEnd(10)}(Dwell sec - spindle start-up and full stop)
+#109 = ${N.max.padEnd(10)}(Brush max RPM)
+#110 = ${N.bottom.padEnd(10)}(Blind-bore bottom depth from Z0 - 0 = through bore)
+#111 = ${N.L.padEnd(10)}(Brush overall length)
+#112 = ${N.main.padEnd(10)}(Main bore diameter)
+#113 = ${N.shape.padEnd(10)}(0 = T-hole / 1 = cross hole on both sides)
+#114 = ${N.grip.padEnd(10)}(Minimum shank grip)
+
+(--- CALCULATIONS ---)
+#120 = -[#100 + #101/2 + #102]   (Far point - tip past the cross hole)
+#121 = -[#100 - #101/2 - #102]   (Near point - tip before the cross hole)
+
+(--- SAFETY CHECKS ---)
+IF [#103 GT #109] THEN #3000 = 1 (RPM ABOVE BRUSH MAXIMUM)
+IF [#121 GE 0] THEN #3000 = 2 (STROKE STARTS OUTSIDE THE BORE)
+IF [#110 EQ 0] GOTO 10
+IF [-#120 GT [#110 - ${N.one}]] THEN #3000 = 3 (FAR POINT HITS THE BORE BOTTOM)
+N10
+IF [-#120 GT [#111 - #114]] THEN #3000 = 4 (REACH LONGER THAN BRUSH - GRIP)
+IF [#101 GE #112] THEN #3000 = 5 (CROSS HOLE NOT SMALLER THAN MAIN BORE)
+IF [#113 EQ 0] GOTO 20
+IF [#101 GT [0.7 * #112]] THEN #3000 = 6 (CROSS HOLE OVER 70 PCT OF MAIN BORE)
+N20
+
+(--- CYCLE ---)
+M05                       (Make sure the spindle is stopped)
+G00 Z#107                 (Safe height on the bore axis)
+${cool}
+G01 Z#120 F#106           (Step 1 - insert WITHOUT rotation to the far point)
+
+M03 S#103                 (Step 2 - start CW only inside the bore)
+G04 X#108                 (Wait for full speed)
+#130 = 0
+WHILE [#130 LT #105] DO1
+G01 Z#121 F#104           (Step 3 - pull back through the intersection)
+G01 Z#120 F#104           (Step 4 - push forward through the intersection)
+#130 = #130 + 1
+END1
+M05                       (Step 5 - stop rotation)
+G04 X#108                 (Wait for a FULL stop before reversing)
+
+M04 S#103                 (Step 6 - the same CCW)
+G04 X#108
+#130 = 0
+WHILE [#130 LT #105] DO1
+G01 Z#121 F#104           (Pull back)
+G01 Z#120 F#104           (Push forward)
+#130 = #130 + 1
+END1
+M05                       (Step 7 - stop rotation)
+G04 X#108                 (Wait for a FULL stop before withdrawing)
+
+G01 Z${N.top} F#106             (Step 8 - withdraw while STOPPED)
+G00 Z#107
+${N.cool ? 'M09                       (Coolant OFF)\n' : ''}M99
+%`;
+}
+
+function cncSinumerik(C) {
+  const N = cncNums(C);
+  const chk = (cond, msg) => `IF ${cond}\n  MSG("${msg}")\n  M0\n  M30\nENDIF`;
+  return `; UF_CROSSHOLE.SPF  (UFIBER CROSS-HOLE DEBURRING - SUBPROGRAM)
+${N.head.map(h => '; ' + h).join('\n')}
+; Call from main after G90 G54, tool + D offset active and XY on the bore axis:  UF_CROSSHOLE
+; ${N.safety[0]}. Controller: SINUMERIK 840D
+${N.safety.slice(1).map(h => '; ' + h).join('\n')}
+
+; --- PARAMETERS ---
+R100 = ${N.depth.padEnd(10)}; Z depth of the cross-hole centerline from Z0
+R101 = ${N.cross.padEnd(10)}; Cross-hole diameter
+R102 = ${N.clear.padEnd(10)}; Clearance past each side of the cross hole
+R103 = ${N.rpm.padEnd(10)}; Spindle RPM
+R104 = ${N.fd.padEnd(10)}; Stroke feed
+R105 = ${N.strokes.padEnd(10)}; Strokes per rotation direction - one = pull back + push forward
+R106 = ${N.entry.padEnd(10)}; Feed for moves inside the bore - brush STOPPED
+R107 = ${N.safe.padEnd(10)}; Safe Z above the part
+R108 = ${N.dwell.padEnd(10)}; Dwell sec - spindle start-up and full stop
+R109 = ${N.max.padEnd(10)}; Brush max RPM
+R110 = ${N.bottom.padEnd(10)}; Blind-bore bottom depth from Z0 - 0 = through bore
+R111 = ${N.L.padEnd(10)}; Brush overall length
+R112 = ${N.main.padEnd(10)}; Main bore diameter
+R113 = ${N.shape.padEnd(10)}; 0 = T-hole / 1 = cross hole on both sides
+R114 = ${N.grip.padEnd(10)}; Minimum shank grip
+
+; --- CALCULATIONS ---
+R120 = -(R100 + R101/2 + R102)   ; Far point - tip past the cross hole
+R121 = -(R100 - R101/2 - R102)   ; Near point - tip before the cross hole
+
+; --- SAFETY CHECKS ---
+${chk('R103 > R109', 'RPM ABOVE BRUSH MAXIMUM')}
+${chk('R121 >= 0', 'STROKE STARTS OUTSIDE THE BORE')}
+${chk(`(R110 > 0) AND (-R120 > R110 - ${N.one})`, 'FAR POINT HITS THE BORE BOTTOM')}
+${chk('-R120 > R111 - R114', 'REACH LONGER THAN BRUSH - GRIP')}
+${chk('R101 >= R112', 'CROSS HOLE NOT SMALLER THAN MAIN BORE')}
+${chk('(R113 == 1) AND (R101 > 0.7 * R112)', 'CROSS HOLE OVER 70 PCT OF MAIN BORE')}
+
+; --- CYCLE ---
+M5                        ; Make sure the spindle is stopped
+G0 Z=R107                 ; Safe height on the bore axis
+${N.cool ? `${N.cool.padEnd(26)}; Coolant ON` : '; No coolant code given - air or dry per NOGA row'}
+G1 Z=R120 F=R106          ; Step 1 - insert WITHOUT rotation to the far point
+
+M3 S=R103                 ; Step 2 - start CW only inside the bore
+G4 F=R108                 ; Wait for full speed
+R130 = 0
+WHILE R130 < R105
+  G1 Z=R121 F=R104        ; Step 3 - pull back through the intersection
+  G1 Z=R120 F=R104        ; Step 4 - push forward through the intersection
+  R130 = R130 + 1
+ENDWHILE
+M5                        ; Step 5 - stop rotation
+G4 F=R108                 ; Wait for a FULL stop before reversing
+
+M4 S=R103                 ; Step 6 - the same CCW
+G4 F=R108
+R130 = 0
+WHILE R130 < R105
+  G1 Z=R121 F=R104        ; Pull back
+  G1 Z=R120 F=R104        ; Push forward
+  R130 = R130 + 1
+ENDWHILE
+M5                        ; Step 7 - stop rotation
+G4 F=R108                 ; Wait for a FULL stop before withdrawing
+
+G1 Z${N.top} F=R106             ; Step 8 - withdraw while STOPPED
+G0 Z=R107
+${N.cool ? 'M9                        ; Coolant OFF\n' : ''}RET`;
+}
+
+function cncOkuma(C) {
+  const N = cncNums(C);
+  const err = (l, msg) => `${l} M00 (${msg})\nM02`;
+  return `OUFCH (UFIBER CROSS-HOLE DEBURRING - SUBPROGRAM - FILE UFCH.SSB)
+${N.head.map(h => `(${h})`).join('\n')}
+(Call from main after G90 G15 H.., tool length active and XY on the bore axis:  CALL OUFCH)
+(${N.safety[0]}. Controller: OKUMA OSP)
+${N.safety.slice(1).map(h => `(${h})`).join('\n')}
+
+( --- PARAMETERS --- )
+VC100 = ${N.depth.padEnd(10)}(Z depth of the cross-hole centerline from Z0)
+VC101 = ${N.cross.padEnd(10)}(Cross-hole diameter)
+VC102 = ${N.clear.padEnd(10)}(Clearance past each side of the cross hole)
+VC103 = ${N.rpm.padEnd(10)}(Spindle RPM)
+VC104 = ${N.fd.padEnd(10)}(Stroke feed)
+VC105 = ${N.strokes.padEnd(10)}(Strokes per rotation direction - one = pull back + push forward)
+VC106 = ${N.entry.padEnd(10)}(Feed for moves inside the bore - brush STOPPED)
+VC107 = ${N.safe.padEnd(10)}(Safe Z above the part)
+VC108 = ${N.dwell.padEnd(10)}(Dwell sec - spindle start-up and full stop)
+VC109 = ${N.max.padEnd(10)}(Brush max RPM)
+VC110 = ${N.bottom.padEnd(10)}(Blind-bore bottom depth from Z0 - 0 = through bore)
+VC111 = ${N.L.padEnd(10)}(Brush overall length)
+VC112 = ${N.main.padEnd(10)}(Main bore diameter)
+VC113 = ${N.shape.padEnd(10)}(0 = T-hole / 1 = cross hole on both sides)
+VC114 = ${N.grip.padEnd(10)}(Minimum shank grip)
+
+( --- CALCULATIONS --- )
+VC120 = -[VC100 + VC101/2 + VC102]   (Far point - tip past the cross hole)
+VC121 = -[VC100 - VC101/2 - VC102]   (Near point - tip before the cross hole)
+
+( --- SAFETY CHECKS --- )
+IF [VC103 GT VC109] NER1
+IF [VC121 GE 0] NER2
+IF [VC110 EQ 0] NCK1
+IF [-VC120 GT [VC110 - ${N.one}]] NER3
+NCK1
+IF [-VC120 GT [VC111 - VC114]] NER4
+IF [VC101 GE VC112] NER5
+IF [VC113 EQ 0] NCK2
+IF [VC101 GT [0.7 * VC112]] NER6
+NCK2
+GOTO NRUN
+${err('NER1', 'RPM ABOVE BRUSH MAXIMUM')}
+${err('NER2', 'STROKE STARTS OUTSIDE THE BORE')}
+${err('NER3', 'FAR POINT HITS THE BORE BOTTOM')}
+${err('NER4', 'REACH LONGER THAN BRUSH - GRIP')}
+${err('NER5', 'CROSS HOLE NOT SMALLER THAN MAIN BORE')}
+${err('NER6', 'CROSS HOLE OVER 70 PCT OF MAIN BORE')}
+
+( --- CYCLE --- )
+NRUN M05                  (Make sure the spindle is stopped)
+G00 Z=VC107               (Safe height on the bore axis)
+${N.cool ? `${N.cool.padEnd(26)}(Coolant ON)` : '(No coolant code given - air or dry per NOGA row)'}
+G01 Z=VC120 F=VC106       (Step 1 - insert WITHOUT rotation to the far point)
+
+S=VC103 M03               (Step 2 - start CW only inside the bore)
+G04 F=VC108               (Wait for full speed)
+VC130 = 0
+NLP1 G01 Z=VC121 F=VC104  (Step 3 - pull back through the intersection)
+G01 Z=VC120 F=VC104       (Step 4 - push forward through the intersection)
+VC130 = VC130 + 1
+IF [VC130 LT VC105] NLP1
+M05                       (Step 5 - stop rotation)
+G04 F=VC108               (Wait for a FULL stop before reversing)
+
+S=VC103 M04               (Step 6 - the same CCW)
+G04 F=VC108
+VC130 = 0
+NLP2 G01 Z=VC121 F=VC104  (Pull back)
+G01 Z=VC120 F=VC104       (Push forward)
+VC130 = VC130 + 1
+IF [VC130 LT VC105] NLP2
+M05                       (Step 7 - stop rotation)
+G04 F=VC108               (Wait for a FULL stop before withdrawing)
+
+G01 Z${N.top} F=VC106           (Step 8 - withdraw while STOPPED)
+G00 Z=VC107
+${N.cool ? 'M09                       (Coolant OFF)\n' : ''}RTS`;
+}
+
+function cncProgram(C) {
+  const k = C.M.ctrl;
+  return k === 'SINUMERIK' ? cncSinumerik(C) : k === 'OKUMA' ? cncOkuma(C) : cncFanucLike(C, k === 'MAZAK');
+}
+function cncFileName(C) {
+  const k = C.M.ctrl, o = (C.M.prog || '8101').replace(/\D/g, '').slice(0, 5).padStart(4, '0');
+  return k === 'SINUMERIK' ? 'UF_CROSSHOLE.SPF' : k === 'OKUMA' ? 'UFCH.SSB' : `O${o}.nc`;
+}
+
+/* ---------- the panel on the result page ---------- */
+function cncPanel(R, st) {
+  if (!cncFits(R, st)) return '';
+  return `<section class="panel cnc-panel no-print" aria-labelledby="tCnc" id="cncPanel" style="margin-top:16px">
+    <div class="panel-t"><h2 id="tCnc">CNC program</h2><span class="tiny">Ready to load · verify on your machine</span></div>
+    <div id="cncBody">${cncBody(R, st)}</div>
+  </section>`;
+}
+function cncBody(R, st) {
+  const C = cncContext(R, st), M = C.M, P = C.P;
+  const field = (id, label, val, hint, unit = lenU(), req) => `<div class="field${req ? ' need' : ''}"><label for="${id}">${label}</label><div class="inp"><input id="${id}" data-cnc="${id}" inputmode="decimal" type="number" step="any" min="0" value="${val ?? ''}" placeholder="—"/><span>${unit}</span></div>${hint ? `<span class="hint">${hint}</span>` : ''}</div>`;
+  const seg = (key, opts, cur) => `<div class="seg">${opts.map(([v, t]) => `<button type="button" data-cncseg="${key}" data-v="${v}" aria-pressed="${String(cur) === String(v)}">${t}</button>`).join('')}</div>`;
+  const ready = !C.need.length;
+  const missing = { depth: 'the depth of the cross hole', cross: 'the cross-hole diameter', main: 'the main-bore diameter', bottom: 'the depth of the bore bottom' };
+  return `<div class="cnc-grid">
+    <div>
+      <div class="cnc-step"><span class="cnc-n">1</span><b>Your controller</b></div>
+      <div class="cnc-ctrls">${Object.entries(CNC_CTRL).map(([k, c]) => `<button type="button" class="cnc-ctrl" data-cncctrl="${k}" aria-pressed="${M.ctrl === k}"><b>${c.name}</b><span>${c.sub}</span></button>`).join('')}</div>
+
+      <div class="cnc-step"><span class="cnc-n">2</span><b>Your part</b><span class="tiny">Z0 = the face where the main bore starts</span></div>
+      <div class="cnc-fields">
+        ${field('cncDepth', 'Depth of the cross-hole centerline', lenVal(P.depth), 'From Z0, along the main bore', lenU(), !(P.depth > 0))}
+        ${field('cncCross', 'Cross-hole diameter', lenVal(P.cross), '', lenU(), !(P.cross > 0))}
+        ${field('cncMain', 'Main-bore diameter', lenVal(P.main), '', lenU(), !(P.main > 0))}
+        <div class="field"><label>Cross hole</label>${seg('shape', [['T', 'One side (T)'], ['X', 'Both sides (+)']], P.shape)}</div>
+        <div class="field"><label>Main bore</label>${seg('blind', [[0, 'Through'], [1, 'Blind']], P.blind ? 1 : 0)}</div>
+        ${P.blind ? field('cncBottom', 'Depth of the bore bottom', lenVal(P.bottom), 'From Z0', lenU(), !(P.bottom > 0)) : ''}
+        <div class="field"><label>Strokes per direction</label>${seg('strokes', [[2, '2'], [3, '3']], P.strokes)}<span class="hint">NOGA: 2–3 each way</span></div>
+      </div>
+
+      <details class="cnc-mach" id="cncMach"${APP.cncMachOpen ? ' open' : ''}><summary><span class="cnc-n">3</span><b>Machine settings</b><span class="tiny">${esc(M.cool || 'no coolant code')} · O${esc(M.prog)} · dwell ${M.dwell} s · safe Z ${lenOut(M.safeZ)}</span></summary>
+        <div class="cnc-fields">
+          <div class="field"><label for="cncCool">Coolant ON code</label><div class="inp"><input id="cncCool" data-cnc="cncCool" type="text" value="${esc(M.cool)}" placeholder="none"/></div><span class="hint">${C.wet ? 'This material runs wet.' : `NOGA: ${esc(C.p.coolant)}. Put your air-blast code, or leave it empty.`}</span></div>
+          <div class="field"><label for="cncProg">Program number</label><div class="inp"><input id="cncProg" data-cnc="cncProg" type="text" inputmode="numeric" value="${esc(M.prog)}"/></div><span class="hint">FANUC and MAZAK O-number</span></div>
+          ${field('cncDwell', 'Spindle start / stop wait', M.dwell, 'Until the brush has fully stopped', 's')}
+          ${field('cncSafe', 'Safe Z', lenVal(M.safeZ), 'Above the part')}
+          ${field('cncEntry', 'Feed in the bore, brush stopped', isIn() ? +(M.entry / 25.4).toFixed(1) : M.entry, '', feedU())}
+        </div>
+        <p class="tiny" style="margin:8px 0 0">Kept on this device for your next program.</p>
+      </details>
+    </div>
+    <div class="cnc-out">
+      <div class="cnc-step"><span class="cnc-n">4</span><b>Program</b>${ready ? `<span class="tiny num">${esc(cncFileName(C))} · ${esc(CNC_CTRL[M.ctrl].name)}</span>` : ''}</div>
+      ${ready ? `<div class="cnc-sum"><span>${fmtN(C.p.rpm)} RPM</span><span>F${feedOut(C.p.feed)} ${feedU()}</span><span>Stroke ${lenOut(P.cross + 2 * CNC_CLEAR)} ${lenU()}</span><span>Tip Z${C.far > 0 ? '−' : ''}${lenOut(Math.abs(C.far))} ↔ Z${C.near > 0 ? '−' : '+'}${lenOut(Math.abs(C.near))}</span><span>${P.strokes}× CW, ${P.strokes}× CCW</span></div>` : ''}
+      ${C.errs.map(e => `<div class="callout warn">${I.warn}<div><b>Fix before running</b>${esc(e)} The program stops with an alarm.</div></div>`).join('')}
+      ${ready ? `<pre class="cnc-code" id="cncCode" tabindex="0" aria-label="CNC program">${esc(cncProgram(C))}</pre>
+      <div class="row" style="margin-top:10px"><button class="btn primary small" id="cncCopy"${C.errs.length ? ' disabled' : ''}>${I.copy} Copy program</button><button class="btn small" id="cncSave"${C.errs.length ? ' disabled' : ''}>Download ${esc(cncFileName(C))}</button></div>`
+        : `<div class="cnc-empty">${I.info}<div>Enter ${C.need.map(k => missing[k]).join(', ').replace(/, ([^,]*)$/, ' and $1')} to build the program.</div></div>`}
+      <ul class="cnc-safe">
+        <li>Measure the tool length at the brush tip.</li>
+        <li>First run: dry, brush stopped, single block, low rapid and feed override.</li>
+        <li>The program refuses to run outside NOGA's limits and stops with an alarm.</li>
+      </ul>
+    </div>
+  </div>`;
+}
+function cncRefresh(focusId) {
+  const b = $('#cncBody'); if (!b || !APP.rec) return;
+  const el = focusId && $('#' + focusId), pos = el && el.selectionStart;
+  b.innerHTML = cncBody(APP.rec, APP.ws);
+  if (focusId) { const n = $('#' + focusId); if (n) { n.focus(); try { if (pos != null) n.setSelectionRange(pos, pos); } catch (e) { } } }
+}
+function cncSetMach(k, v) { const m = store.get('ufg_cnc', {}); m[k] = v; store.set('ufg_cnc', m); }
+
+if (typeof document !== 'undefined') {
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-cncctrl],[data-cncseg],#cncCopy,#cncSave'); if (!t || !APP.ws) return;
+  if (t.dataset.cncctrl) { cncSetMach('ctrl', t.dataset.cncctrl); cncRefresh(); return; }
+  if (t.dataset.cncseg) {
+    const c = APP.ws.cnc || (APP.ws.cnc = {}), v = t.dataset.v;
+    if (t.dataset.cncseg === 'shape') c.shape = v;
+    if (t.dataset.cncseg === 'blind') c.blind = v === '1';
+    if (t.dataset.cncseg === 'strokes') c.strokes = +v;
+    cncRefresh(); return;
+  }
+  const C = cncContext(APP.rec, APP.ws); if (C.need.length || C.errs.length) return;
+  const code = cncProgram(C);
+  if (t.id === 'cncCopy') { copyText(code, t, `${I.copy} Copy program`); return; }
+  if (t.id === 'cncSave') {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([code.replace(/\n/g, '\r\n') + '\r\n'], { type: 'text/plain' }));
+    a.download = cncFileName(C); document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  }
+});
+document.addEventListener('toggle', e => { if (e.target.id === 'cncMach') APP.cncMachOpen = e.target.open; }, true);
+let cncT;
+document.addEventListener('input', e => {
+  const id = e.target.dataset?.cnc; if (!id || !APP.ws) return;
+  clearTimeout(cncT);
+  cncT = setTimeout(() => {
+    const v = e.target.value, c = APP.ws.cnc || (APP.ws.cnc = {});
+    if (id === 'cncDepth') c.depth = lenIn(v);
+    if (id === 'cncCross') c.cross = lenIn(v);
+    if (id === 'cncMain') c.main = lenIn(v);
+    if (id === 'cncBottom') c.bottom = lenIn(v);
+    if (id === 'cncCool') cncSetMach('cool', v.trim().toUpperCase());
+    if (id === 'cncProg') cncSetMach('prog', v.replace(/\D/g, '').slice(0, 5));
+    if (id === 'cncDwell') cncSetMach('dwell', Math.max(0.5, parseFloat(v) || CNC_DEF.dwell));
+    if (id === 'cncSafe') cncSetMach('safeZ', lenIn(v) || CNC_DEF.safeZ);
+    if (id === 'cncEntry') cncSetMach('entry', (parseFloat(v) || 0) * (isIn() ? 25.4 : 1) || CNC_DEF.entry);
+    cncRefresh(e.target.id);
+  }, 400);
+});
+}

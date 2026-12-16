@@ -30,6 +30,7 @@ JS_ORDER = [
     'ui2.js',      # home, the ask box, the wizard, the result
     'ui3.js',      # troubleshooter, Learn, Products, the decoder
     'ui4.js',      # Replace competitor
+    'cnc.js',      # ready-to-load CNC program for the cross-hole brush
     'usage.js',    # structured usage events and deliberate sharing
     'msg.js',      # Outlook .msg reader
     'aiserver.js', # the same AI interface, served by the host site
