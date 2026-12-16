@@ -3,14 +3,16 @@
 
     python3 tests/run.py
 
-Four things are checked, in the order that fails fastest:
+Five things are checked, in the order that fails fastest:
 
   1. PHP syntax, across the plugin.
   2. The build: the shipped HTML must be exactly what src/ produces. This is the
      one that catches a change made to the generated file instead of the source.
   3. The engine: reading a customer's words into a job, and turning that into an
      item number. Every case is a bug that reached someone.
-  4. The browser: the page as a person meets it, with the site's AI endpoint
+  4. The CNC programs: every generated cross-hole program is run in a small
+     interpreter for its controller and checked against NOGA's cycle.
+  5. The browser: the page as a person meets it, with the site's AI endpoint
      mocked so nothing is sent anywhere.
 
 A missing php or playwright is reported as skipped rather than failed, so the
@@ -57,6 +59,7 @@ def php_syntax():
 php_syntax()
 run('Build matches the sources', [sys.executable, 'src/build.py', '--check'])
 run('Engine and reading', ['node', 'tests/engine.test.js'], skip_if_missing='node')
+run('CNC programs, simulated', ['node', 'tests/cnc_sim.test.js'], skip_if_missing='node')
 run('Settings and the API key', ['php', 'tests/key.test.php'], skip_if_missing='php')
 run('AI spend accounting', ['php', 'tests/spend.test.php'], skip_if_missing='php')
 run('Browser', [sys.executable, 'tests/browser.test.py'])

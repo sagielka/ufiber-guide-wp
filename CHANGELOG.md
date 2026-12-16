@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.9.1 – 2026-12-16
+- Fix: in inch mode, a part right at a limit (cross hole 1 mm above a blind
+  bore's bottom, or at the brush's full reach) made the program stop with
+  its safety alarm although the page said OK, because inch values are
+  rounded to 4 decimals. The program's checks now allow for that rounding
+  (0.002 mm / 0.0003 in); the page still checks the exact sizes and keeps
+  copy and download blocked past a limit.
+- New test: tests/cnc_sim.test.js writes the program for random cross-hole
+  jobs on all four controllers, in mm and inch, runs each one in a small
+  interpreter for its dialect and checks NOGA's cycle (insert stopped past
+  the burr, start inside the bore, strokes, stop, reverse, stop, withdraw
+  stopped), the 5 mm clearance, speed and feed, and that the program's
+  alarms agree with the page. 20,000 programs pass with N=2500.
+- The cycle drawing: larger and easier to read on phones; labels no longer
+  overlap on small or deep holes (cross-hole size outside the part, near and
+  far points beside the bore, bottom on the other side); the brush is no
+  longer cut off.
+- The "New" pop-up shows the UFIBER cross-hole brush, and its code sample
+  fits a phone screen.
+- CNC tab: before a bore is entered, the brush card shows the brush and the
+  three steps to a program.
+- "Cross-hole depth" label, with the hint "From Z0 to the center of the
+  cross hole".
+- Inputs show a focus ring when tabbing with the keyboard.
+- The second column on the CNC and Speeds & feeds pages lines up with the
+  first (it sat 16 px lower).
+
 ## 1.9.0 – 2026-12-16
 - CNC program: an animated drawing of the cycle with the customer's own
   sizes (Z0, cross-hole depth and diameter, main bore, near and far points,

@@ -767,7 +767,7 @@ We are facing horizontal and vertical line mark on chamfer of 0.17 x45.`;
   E.APP.view = 'cnc'; E.APP.cnc = null; E.APP.rec = null; E.APP.ws = null;
   const T = E.cncTabState(); const st = T.st;
   eq('CNC tab: starts as a cross-hole job on a machining center', [st.task, st.machine.type], ['crosshole', 'mc']);
-  ok('CNC tab: no bore yet → asks for it, no program', /Enter the main-bore diameter/.test(E.cncTabInner()) && !/cncCode/.test(E.cncTabInner()));
+  ok('CNC tab: no bore yet → asks for it, no program', /Start with the main-bore diameter/.test(E.cncTabInner()) && /cnc-how/.test(E.cncTabInner()) && !/cncCode/.test(E.cncTabInner()));
   st.material = 'stainless'; st.sub = 'aust'; st.sfRow = 14; st.dims.main = 8; st.cnc.main = 8; st.cnc.cross = 3; st.cnc.depth = 20;
   const h = E.cncTabInner(), R = E.recommend(st);
   ok('CNC tab: Ø8 stainless → UF2550 and a program', /UF2550/.test(h) && /id="cncCode"/.test(h), R.sku);
