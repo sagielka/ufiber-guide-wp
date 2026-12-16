@@ -16,7 +16,7 @@ vm.runInContext(
    load('engine.js'), load('sf.js'), load('msg.js'), load('nlu.js'), load('ui1.js'), load('ui4.js'), load('cnc.js'), load('ui7.js'), load('share.js')].join('\n') +
   '\n;globalThis.__F = typeof AI_FACTS === "function" ? AI_FACTS : null;\n;globalThis.__C = typeof AI_CASES === "function" ? AI_CASES : null;\n;globalThis.__CASES = typeof CASES !== "undefined" ? CASES : [];' +
   '\n;globalThis.__E = { parseText, recommend, gradesIn, gradeInfo, cleanGrades, SHARE, scrubContact, scrubToolWords, dedupeDims, msgRead, caseCount, splitJobs, jobText, NLU,' +
-  ' cncContext, cncProgram, cncFits, cncTabState, cncTabInner, APP, CNC_NEWS_UNTIL, xParse, xConvert, xFind, xCompact, skuSurface, skuCross, skuPoint, skuDisc, DISC_GRITS, ACCESSORIES, MAX_RPM, SURFACE, SURFACE_LIMITS, GRITS,' +
+  ' cncContext, cncProgram, cncFits, cncTabState, cncTabInner, cncSimFrames, APP, CNC_NEWS_UNTIL, xParse, xConvert, xFind, xCompact, skuSurface, skuCross, skuPoint, skuDisc, DISC_GRITS, ACCESSORIES, MAX_RPM, SURFACE, SURFACE_LIMITS, GRITS,' +
   ' newState: () => ({ task: null, feature: null, material: null, sub: null, burr: "light", dims: {},' +
   ' machine: { type: "mc", maxRpm: null, iface: null, coolant: true, uneven: false }, override: {} }) };',
   ctx
@@ -774,6 +774,14 @@ We are facing horizontal and vertical line mark on chamfer of 0.17 x45.`;
   ok('CNC tab: program carries the Guide speed and feed (7500 / F250)', /#103 = 7500/.test(h) && /#104 = 250\./.test(h));
   st.dims.main = 25; st.cnc.main = 25;
   ok('CNC tab: Ø25 bore → no cross-hole program, says why', /No cross-hole brush/.test(E.cncTabInner()) && !/cncCode/.test(E.cncTabInner()));
+  st.dims.main = 8; st.cnc.main = 8; st.cnc.strokes = 3;
+  { const C = E.cncContext(E.recommend(st), st), F = E.cncSimFrames(C);
+    eq('CNC cycle animation: 3 strokes → 2×3×2 stroke moves + 7 others', F.length, 19);
+    ok('CNC cycle animation: inserts stopped to the far point, then starts CW there', F[1].z === 'far' && !F[1].rot && F[2].z === 'far' && F[2].rot === 'CW');
+    ok('CNC cycle animation: full stop between CW and CCW, withdraws stopped', F.some((f, i) => !f.rot && F[i - 1]?.rot === 'CW' && F[i + 1]?.rot === 'CCW') && F[F.length - 1].z === 'out' && !F[F.length - 1].rot);
+    ok('CNC program: 3 strokes per direction reach the program', /#105 = 3 /.test(E.cncProgram(C))); }
+  st.cnc.strokes = 40; eq('CNC strokes are capped at 9', E.cncContext(E.recommend(st), st).P.strokes, 9);
+  st.cnc.strokes = 2;
   ok('CNC news pop-up ends mid-January 2027', E.CNC_NEWS_UNTIL === Date.UTC(2027, 0, 16));
   E.APP.view = ''; E.APP.cnc = null;
 }

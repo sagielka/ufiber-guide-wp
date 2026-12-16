@@ -241,7 +241,7 @@ function focusView() {
   if (document.body.classList.contains('kb')) m.focus({ preventScroll: true });
 }
 function route(keepScroll) {
-  clearInterval(APP.cbTimer); APP.cbTimer = null;
+  clearInterval(APP.cbTimer); APP.cbTimer = null; if (typeof cncSimStop === 'function') cncSimStop();
   const y = window.scrollY;
   const r = APP.view || '';
   const view = ROUTES[r] || 'home';
@@ -258,7 +258,7 @@ function route(keepScroll) {
   if (view === 'products') { main.innerHTML = productsView(); PRODS.forEach((p, i) => updBuilder(i)); }
   if (view === 'replace') main.innerHTML = replaceView();
   if (view === 'speeds') main.innerHTML = sfView();
-  if (view === 'cnc') main.innerHTML = cncView();
+  if (view === 'cnc') { main.innerHTML = cncView(); cncSimInit(); }
   if (!keepScroll) focusView();
   if (view === 'home') { bindDrop(); renderAttach(); }
   if (view === 'home' && APP.parsed) renderUnderstood();
@@ -266,6 +266,7 @@ function route(keepScroll) {
   else if (keepScroll) window.scrollTo(0, y); else window.scrollTo(0, 0);
 }
 function afterResult() {
+  if (typeof cncSimInit === 'function') cncSimInit();
   renderChat();
   try { SHARE.push(); } catch (e) { }
   if (APP.rec?.diagram === 'crosshole') { APP.cbStep = 0; requestAnimationFrame(() => cbApply(0)); }
