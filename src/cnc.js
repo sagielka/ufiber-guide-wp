@@ -359,7 +359,7 @@ function cncPanel(R, st) {
     <div id="cncBody">${cncBody(R, st)}</div>
   </section>`;
 }
-function cncBody(R, st) {
+function cncBody(R, st, tab) {
   const C = cncContext(R, st), M = C.M, P = C.P;
   const field = (id, label, val, hint, unit = lenU(), req) => `<div class="field${req ? ' need' : ''}"><label for="${id}">${label}</label><div class="inp"><input id="${id}" data-cnc="${id}" inputmode="decimal" type="number" step="any" min="0" value="${val ?? ''}" placeholder="—"/><span>${unit}</span></div>${hint ? `<span class="hint">${hint}</span>` : ''}</div>`;
   const seg = (key, opts, cur) => `<div class="seg">${opts.map(([v, t]) => `<button type="button" data-cncseg="${key}" data-v="${v}" aria-pressed="${String(cur) === String(v)}">${t}</button>`).join('')}</div>`;
@@ -374,7 +374,7 @@ function cncBody(R, st) {
       <div class="cnc-fields">
         ${field('cncDepth', 'Depth of the cross-hole centerline', lenVal(P.depth), 'From Z0, along the main bore', lenU(), !(P.depth > 0))}
         ${field('cncCross', 'Cross-hole diameter', lenVal(P.cross), '', lenU(), !(P.cross > 0))}
-        ${field('cncMain', 'Main-bore diameter', lenVal(P.main), '', lenU(), !(P.main > 0))}
+        ${tab ? '' : field('cncMain', 'Main-bore diameter', lenVal(P.main), '', lenU(), !(P.main > 0))}
         <div class="field"><label>Cross hole</label>${seg('shape', [['T', 'One side (T)'], ['X', 'Both sides (+)']], P.shape)}</div>
         <div class="field"><label>Main bore</label>${seg('blind', [[0, 'Through'], [1, 'Blind']], P.blind ? 1 : 0)}</div>
         ${P.blind ? field('cncBottom', 'Depth of the bore bottom', lenVal(P.bottom), 'From Z0', lenU(), !(P.bottom > 0)) : ''}
@@ -416,26 +416,126 @@ function cncBody(R, st) {
   </div>`;
 }
 function cncRefresh(focusId) {
-  const b = $('#cncBody'); if (!b || !APP.rec) return;
+  const tab = APP.view === 'cnc', b = tab ? $('#cncTab') : $('#cncBody'); if (!b || (!tab && !APP.rec)) return;
   const el = focusId && $('#' + focusId), pos = el && el.selectionStart;
-  b.innerHTML = cncBody(APP.rec, APP.ws);
+  b.innerHTML = tab ? cncTabInner() : cncBody(APP.rec, APP.ws);
   if (focusId) { const n = $('#' + focusId); if (n) { n.focus(); try { if (pos != null) n.setSelectionRange(pos, pos); } catch (e) { } } }
+}
+/* ---------- the CNC program tab (#/cnc) ----------
+   The same program on its own page: material, main bore and spindle limit pick the
+   brush through the Guide's own recommend(), so the brush, RPM and feed are the ones
+   "Find a tool" would give for the same job. */
+APP.cnc = null;
+function cncTabState(seed) {
+  if (APP.cnc && !seed) return APP.cnc;
+  let st = seed;
+  if (st) { /* from the Speeds & feeds tab */ }
+  else if (APP.rec && APP.ws && cncFits(APP.rec, APP.ws)) st = JSON.parse(JSON.stringify(APP.ws));   // the job open in Find a tool
+  else {
+    st = newState(); st.task = 'crosshole'; st.feature = 'cross';
+    const sf = APP.sf || {};
+    cncTabMat(st, sf.row || 2, true);
+    if (sf.fam === 'crosshole' && Number(sf.bore) > 0) st.dims.main = Number(sf.bore);
+  }
+  st.machine = Object.assign({}, st.machine, { type: 'mc' });
+  st.cnc = st.cnc || {};
+  if (st.cnc.main > 0 && st.cnc.main !== Number(st.dims.main)) { st.dims.main = st.cnc.main; st.override = {}; }
+  return (APP.cnc = { st });
+}
+function cncTabMat(st, rowId, keep) {
+  const [m, sub] = typeof SF_ROW_TO_MAT === 'function' ? SF_ROW_TO_MAT(rowId) : ['carbon', 'annealed'];
+  st.material = m; st.sub = sub; st.sfRow = rowId; st.grades = null;
+  if (!keep) { st.override = {}; if (st.cnc) { st.cnc.rpm = null; st.cnc.feed = null; } }
+}
+function cncTarget() {
+  if (APP.view === 'cnc' && APP.cnc) { const st = APP.cnc.st; return { st, R: recommend(st) }; }
+  return { st: APP.ws, R: APP.rec };
+}
+function cncView() {
+  return `<h1 class="h2" style="font-size:34px">CNC program</h1>
+  <p class="muted" style="margin:4px 0 14px;max-width:72ch">A ready-to-load deburring program for the UFIBER cross-hole brush on a machining center, for FANUC, SINUMERIK, OKUMA and MAZAK. Speed and feed come from the UFIBER speeds calculator. Programs for the other brushes are coming.</p>
+  <div id="cncTab">${cncTabInner()}</div>`;
+}
+function cncTabInner() {
+  const { st } = cncTabState(), R = recommend(st), row = sfRowOf(st), main = Number(st.dims.main) || 0;
+  const iso = row.iso, rowsIso = SF_ROWS.filter(x => x.iso === iso);
+  const ISO = typeof SF_ISO !== 'undefined' ? SF_ISO : { P: 'Steel', M: 'Stainless', K: 'Cast iron', N: 'Non-ferrous & plastics', S: 'Heat-resistant & titanium', H: 'Hardened' };
+  const ok = main > 0 && cncFits(R, st);
+  const grits = ok ? [...new Set([R.grit.grit, ...R.alts.filter(a => a.ov && a.ov.family === 'crosshole' && a.ov.dia === R.dia).map(a => a.ov.grit)])].sort((a, b) => a - b) : [];
+  const brush = !(main > 0) ? `<div class="cnc-empty">${I.info}<div>Enter the main-bore diameter. UFIBER picks the cross-hole brush that fits it.</div></div>`
+    : !ok ? `<div class="callout warn" style="margin:0">${I.warn}<div><b>No cross-hole brush for a Ø${lenOut(main)} ${lenU()} bore</b>${R.family === 'shank' ? 'Above Ø20 mm NOGA uses a surface brush on a shank.' : R.family === 'point' || R.family === 'end' ? 'Below Ø2.5 mm NOGA uses a point brush worked in from the open side.' : 'No standard cross-hole brush fits this bore.'} The CNC program covers the cross-hole brush (bores about Ø2.5–20 mm) for now. <button type="button" class="btn ghost small" id="cncFull">See the recommendation ${I.arrow}</button></div></div>`
+    : `<div class="sf-tool"><div><div class="fam">Cross-Hole Brush ${diaOut(R.dia)} · <span class="gdot" style="background:${G(R.grit.grit)?.hex}"></span>#${R.grit.grit}</div><div class="sku num">${esc(R.sku)}</div><div class="desc">${esc(R.desc)}</div><div class="small muted" style="margin-top:4px">Ø${CROSS[R.dia].ds} mm shank, grip at least 30 mm · ${fmtN(R.params.rpm)} RPM · F${feedOut(R.params.feed)} ${feedU()} · ${esc(R.params.coolant || '')}</div></div></div>
+      ${grits.length > 1 ? `<div class="field"><label>Grit</label><div class="seg">${grits.map(g => `<button type="button" data-cncgrit="${g}" aria-pressed="${g === R.grit.grit}">#${g}</button>`).join('')}</div></div>` : ''}
+      <p class="small" style="margin:10px 0 0"><button type="button" class="btn ghost small" id="cncFull">Full recommendation and setup ${I.arrow}</button></p>`;
+  return `<div class="sf-grid">
+    <section class="panel sf-in" aria-label="Material and bore">
+      <div class="cnc-step" style="margin-top:0"><b>Material and bore</b></div>
+      <div class="field" style="margin-top:0"><label>Material group</label><div class="seg">${Object.entries(ISO).map(([k, l]) => `<button type="button" data-cnciso="${k}" aria-pressed="${iso === k}" title="${l}"><b>${k}</b> <span class="small">${l}</span></button>`).join('')}</div></div>
+      <div class="field"><label for="cncRow">Material and condition</label><div class="inp"><select id="cncRow">${rowsIso.map(x => `<option value="${x.id}"${x.id === row.id ? ' selected' : ''}>${esc(sfLabel(x))}</option>`).join('')}</select></div></div>
+      <div class="cnc-fields">
+        <div class="field${main > 0 ? '' : ' need'}"><label for="cncMain">Main-bore diameter</label><div class="inp"><input id="cncMain" data-cnc="cncMain" inputmode="decimal" type="number" step="any" min="0" value="${main > 0 ? lenVal(main) : ''}" placeholder="—"/><span>${lenU()}</span></div><span class="hint">The bore the brush enters</span></div>
+        <div class="field"><label for="cncMaxRpm">Spindle max</label><div class="inp"><input id="cncMaxRpm" data-cnc="cncMaxRpm" inputmode="numeric" type="number" step="1" min="0" value="${st.machine.maxRpm || ''}" placeholder="optional"/><span>RPM</span></div><span class="hint">Leave empty if above 14,000</span></div>
+      </div>
+    </section>
+    <section class="panel" aria-label="Brush">
+      <div class="cnc-step" style="margin-top:0"><b>Brush</b><span class="tiny">Picked by the UFIBER Guide</span></div>
+      ${brush}
+    </section>
+  </div>
+  ${ok ? `<section class="panel cnc-panel" aria-labelledby="tCnc" style="margin-top:16px">
+    <div class="panel-t"><h2 id="tCnc">Program</h2><span class="tiny">Ready to load · verify on your machine</span></div>
+    <div id="cncBody">${cncBody(R, st, true)}</div>
+  </section>` : ''}`;
+}
+/* ---------- "New" pop-up for the CNC tab ----------
+   Shown once per device, until CNC_NEWS_UNTIL, to people who open the guide.
+   Not on a shared setup link (that visitor came to see one job) and not on the CNC tab itself. */
+const CNC_NEWS_UNTIL = Date.UTC(2027, 0, 16);   // one month from the 1.7.x release
+function cncNews(now = Date.now()) {
+  if (now >= CNC_NEWS_UNTIL || store.get('ufg_news_cnc', false)) return false;
+  if (APP.view === 'cnc' || APP.parsed?.shared) return false;
+  const d = document.createElement('dialog');
+  d.className = 'news-pop'; d.setAttribute('aria-labelledby', 'newsT');
+  d.innerHTML = `<div class="news-tag">New</div>
+    <h2 id="newsT">Ready-to-load CNC programs</h2>
+    <p>Deburring a cross hole? Get the program for your controller: <b>FANUC, SINUMERIK, OKUMA or MAZAK</b>. Enter the material and the bore. The UFIBER Guide picks the brush and puts NOGA's speed and feed in the program.</p>
+    <pre class="news-code" aria-hidden="true">G01 Z=-27. F1000  (insert, brush stopped)
+S7500 M03         (start inside the bore)
+... 2 strokes CW, 2 strokes CCW
+M05               (stop, then withdraw)</pre>
+    <div class="row" style="gap:8px;margin-top:14px"><button type="button" class="btn primary" data-news="go">Try it ${I.arrow}</button><button type="button" class="btn" data-news="close">Not now</button></div>
+    <p class="tiny" style="margin:10px 0 0">Always in the menu under <b>CNC program</b>.</p>`;
+  document.body.appendChild(d);
+  const done = () => { store.set('ufg_news_cnc', true); try { d.close(); } catch (e) { } d.remove(); };
+  d.addEventListener('click', e => {
+    const b = e.target.closest('[data-news]');
+    if (b) { done(); if (b.dataset.news === 'go') go('cnc'); return; }
+    if (e.target === d) done();   // click on the backdrop
+  });
+  d.addEventListener('cancel', done);   // Esc
+  try { d.showModal(); } catch (e) { d.setAttribute('open', ''); }
+  return true;
 }
 function cncSetMach(k, v) { const m = store.get('ufg_cnc', {}); m[k] = v; store.set('ufg_cnc', m); }
 
 if (typeof document !== 'undefined') {
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-cncctrl],[data-cncseg],#cncCopy,#cncSave,#cncRecBack'); if (!t || !APP.ws) return;
-  if (t.id === 'cncRecBack') { const c = APP.ws.cnc || (APP.ws.cnc = {}); c.rpm = null; c.feed = null; cncRefresh(); return; }
+  const t = e.target.closest('[data-cncctrl],[data-cncseg],[data-cnciso],[data-cncgrit],#cncCopy,#cncSave,#cncRecBack,#cncFull'); if (!t) return;
+  const T = cncTarget(), st = T.st; if (!st) return;
+  if (t.id === 'cncFull') { APP.ws = JSON.parse(JSON.stringify(st)); go('result'); return; }
+  if (t.dataset.cnciso) { const r = SF_ROWS.find(x => x.iso === t.dataset.cnciso); if (r) cncTabMat(st, r.id); cncRefresh(); return; }
+  if (t.dataset.cncgrit) { st.override = { family: 'crosshole', dia: T.R.dia, grit: +t.dataset.cncgrit }; cncRefresh(); return; }
+  if (t.id === 'cncRecBack') { const c = st.cnc || (st.cnc = {}); c.rpm = null; c.feed = null; cncRefresh(); return; }
   if (t.dataset.cncctrl) { cncSetMach('ctrl', t.dataset.cncctrl); cncRefresh(); return; }
   if (t.dataset.cncseg) {
-    const c = APP.ws.cnc || (APP.ws.cnc = {}), v = t.dataset.v;
+    const c = st.cnc || (st.cnc = {}), v = t.dataset.v;
     if (t.dataset.cncseg === 'shape') c.shape = v;
     if (t.dataset.cncseg === 'blind') c.blind = v === '1';
     if (t.dataset.cncseg === 'strokes') c.strokes = +v;
     cncRefresh(); return;
   }
-  const C = cncContext(APP.rec, APP.ws); if (C.need.length || C.errs.length) return;
+  if (!cncFits(T.R, st)) return;
+  const C = cncContext(T.R, st); if (C.need.length || C.errs.length) return;
   const code = cncProgram(C);
   if (t.id === 'cncCopy') { copyText(code, t, `${I.copy} Copy program`); return; }
   if (t.id === 'cncSave') {
@@ -445,16 +545,23 @@ document.addEventListener('click', e => {
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   }
 });
+document.addEventListener('change', e => {
+  if (e.target.id !== 'cncRow' || APP.view !== 'cnc' || !APP.cnc) return;
+  cncTabMat(APP.cnc.st, +e.target.value); cncRefresh('cncRow');
+});
+if (!/[?&]print\b/.test(location.search)) setTimeout(() => { try { cncNews(); } catch (e) { } }, 1500);
 document.addEventListener('toggle', e => { if (e.target.id === 'cncMach') APP.cncMachOpen = e.target.open; }, true);
 let cncT;
 document.addEventListener('input', e => {
-  const id = e.target.dataset?.cnc; if (!id || !APP.ws) return;
+  const id = e.target.dataset?.cnc; if (!id) return;
+  const st = cncTarget().st; if (!st) return;
   clearTimeout(cncT);
   cncT = setTimeout(() => {
-    const v = e.target.value, c = APP.ws.cnc || (APP.ws.cnc = {});
-    if (id === 'cncDepth') c.depth = lenIn(v);
-    if (id === 'cncCross') c.cross = lenIn(v);
-    if (id === 'cncMain') c.main = lenIn(v);
+    const v = e.target.value, c = st.cnc || (st.cnc = {}), tab = APP.view === 'cnc';
+    if (id === 'cncDepth') { c.depth = lenIn(v); if (tab) st.dims.depth = c.depth; }
+    if (id === 'cncCross') { c.cross = lenIn(v); if (tab) st.dims.cross = c.cross; }
+    if (id === 'cncMain') { c.main = lenIn(v); if (tab) { st.dims.main = c.main; st.override = {}; } }
+    if (id === 'cncMaxRpm') st.machine.maxRpm = Math.round(parseFloat(v)) || null;
     if (id === 'cncBottom') c.bottom = lenIn(v);
     if (id === 'cncRpm') c.rpm = Math.round(parseFloat(v)) || null;
     if (id === 'cncFeed') c.feed = (parseFloat(v) || 0) * (isIn() ? 25.4 : 1) || null;

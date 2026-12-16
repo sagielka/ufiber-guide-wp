@@ -489,3 +489,12 @@ body.kb #view:focus-visible{ outline:2px solid var(--accent); outline-offset:4px
 .cnc-empty svg{ width:20px; height:20px }
 .cnc-safe{ margin:12px 0 0; padding-left:18px; font-size:13.5px; color:var(--ink-2) }
 .cnc-safe li{ margin:2px 0 }
+
+/* "New" pop-up (CNC programs, until mid-January 2027) */
+.news-pop{ max-width:460px; width:calc(100% - 32px); margin:72px auto auto; border:0; border-radius:var(--r-l, 14px); padding:22px 22px 18px; background:var(--surface); color:var(--ink); box-shadow:0 24px 60px rgba(0,0,0,.25) }
+.news-pop::backdrop{ background:rgba(15,20,25,.45) }
+.news-pop h2{ margin:6px 0 8px; font-size:24px }
+.news-pop p{ margin:0; line-height:1.5 }
+.news-tag{ display:inline-block; background:var(--accent); color:#fff; font:700 12px/1 var(--f-num); letter-spacing:.06em; text-transform:uppercase; padding:5px 9px; border-radius:999px }
+.news-code{ margin:12px 0 0; background:#0f1419; color:#e6edf3; border-radius:var(--r-s); padding:10px 12px; font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; overflow:hidden; white-space:pre }
+@media print{ .news-pop{ display:none !important } }

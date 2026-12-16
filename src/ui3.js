@@ -226,7 +226,7 @@ function decode(s) {
 }
 
 /* ---------- router ---------- */
-const ROUTES = { '': 'home', find: 'wizard', result: 'result', fix: 'fix', learn: 'learn', products: 'products', replace: 'replace', speeds: 'speeds' };
+const ROUTES = { '': 'home', find: 'wizard', result: 'result', fix: 'fix', learn: 'learn', products: 'products', replace: 'replace', speeds: 'speeds', cnc: 'cnc' };
 function inFrame() { try { return window.self !== window.top; } catch (e) { return true; } }
 function viewFromHash() { try { const r = (location.hash || '').replace(/^#\/?/, '').split('?')[0]; return ROUTES[r] !== undefined ? r : ''; } catch (e) { return ''; } }
 APP.view = viewFromHash();
@@ -245,9 +245,9 @@ function route(keepScroll) {
   const y = window.scrollY;
   const r = APP.view || '';
   const view = ROUTES[r] || 'home';
-  const navKey = { home: 'find', wizard: 'find', result: 'find', fix: 'fix', learn: 'learn', products: 'products', replace: 'replace', speeds: 'speeds' }[view];
+  const navKey = { home: 'find', wizard: 'find', result: 'find', fix: 'fix', learn: 'learn', products: 'products', replace: 'replace', speeds: 'speeds', cnc: 'cnc' }[view];
   const mm = document.getElementById('moreMenu'); if (mm) mm.hidden = true;
-  document.querySelectorAll('[data-more]').forEach(b => b.setAttribute('aria-current', ['learn', 'products'].includes(navKey) ? 'page' : 'false'));
+  document.querySelectorAll('[data-more]').forEach(b => b.setAttribute('aria-current', ['learn', 'products', 'cnc'].includes(navKey) ? 'page' : 'false'));
   document.querySelectorAll('[data-navk]').forEach(a => a.setAttribute('aria-current', a.dataset.navk === navKey ? 'page' : 'false'));
   const main = $('#view');
   if (view === 'home') main.innerHTML = home();
@@ -258,6 +258,7 @@ function route(keepScroll) {
   if (view === 'products') { main.innerHTML = productsView(); PRODS.forEach((p, i) => updBuilder(i)); }
   if (view === 'replace') main.innerHTML = replaceView();
   if (view === 'speeds') main.innerHTML = sfView();
+  if (view === 'cnc') main.innerHTML = cncView();
   if (!keepScroll) focusView();
   if (view === 'home') { bindDrop(); renderAttach(); }
   if (view === 'home' && APP.parsed) renderUnderstood();
@@ -492,6 +493,7 @@ document.addEventListener('click', e => {
   if (t.id === 'sfGritAuto') { SFS.grit = null; route(true); return; }
   if (t.id === 'sfJump') { $('.sf-out').scrollIntoView({ block: 'start', behavior: 'smooth' }); return; }
   if (t.id === 'sfSetup') { APP.ws = sfToState(); go('result'); return; }
+  if (t.id === 'sfCnc') { APP.cnc = null; cncTabState(sfToState()); go('cnc'); return; }
   if (t.id === 'sfCopy') { copyText(sfText(), t, `${I.copy} Copy parameters`); return; }
   if (t.id === 'sfMail') { $('#mailSlot').innerHTML = mailPanel('UFIBER speeds & feeds review', `Hello NOGA MT team,\n\nPlease review these starting parameters.\n\n${sfText()}\n\nCompany:\nPart / drawing:\n`); return; }
   if (t.id === 'toSF') { if (sfFromRec(APP.rec, APP.ws)) go('speeds'); return; }

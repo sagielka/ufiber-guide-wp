@@ -16,7 +16,7 @@ vm.runInContext(
    load('engine.js'), load('sf.js'), load('msg.js'), load('nlu.js'), load('ui1.js'), load('ui4.js'), load('cnc.js'), load('ui7.js'), load('share.js')].join('\n') +
   '\n;globalThis.__F = typeof AI_FACTS === "function" ? AI_FACTS : null;\n;globalThis.__C = typeof AI_CASES === "function" ? AI_CASES : null;\n;globalThis.__CASES = typeof CASES !== "undefined" ? CASES : [];' +
   '\n;globalThis.__E = { parseText, recommend, gradesIn, gradeInfo, cleanGrades, SHARE, scrubContact, scrubToolWords, dedupeDims, msgRead, caseCount, splitJobs, jobText, NLU,' +
-  ' cncContext, cncProgram, cncFits, xParse, xConvert, xFind, xCompact, skuSurface, skuCross, skuPoint, skuDisc, DISC_GRITS, ACCESSORIES, MAX_RPM, SURFACE, SURFACE_LIMITS, GRITS,' +
+  ' cncContext, cncProgram, cncFits, cncTabState, cncTabInner, APP, CNC_NEWS_UNTIL, xParse, xConvert, xFind, xCompact, skuSurface, skuCross, skuPoint, skuDisc, DISC_GRITS, ACCESSORIES, MAX_RPM, SURFACE, SURFACE_LIMITS, GRITS,' +
   ' newState: () => ({ task: null, feature: null, material: null, sub: null, burr: "light", dims: {},' +
   ' machine: { type: "mc", maxRpm: null, iface: null, coolant: true, uneven: false }, override: {} }) };',
   ctx
@@ -760,6 +760,22 @@ We are facing horizontal and vertical line mark on chamfer of 0.17 x45.`;
     st2.cnc.rpm = 15000; ok('an override above the brush maximum is refused', E.cncContext(R2, st2).errs.some(e => /maximum of this brush/.test(e)));
   }
   ok('a hole beyond the brush reach is refused', E.cncContext(...job({ main: 8, cross: 4, depth: 98 })).errs.some(e => /grip/.test(e)));
+}
+
+/* ---- the CNC program tab (1.8.0): the brush and numbers are the Guide's own ---- */
+{
+  E.APP.view = 'cnc'; E.APP.cnc = null; E.APP.rec = null; E.APP.ws = null;
+  const T = E.cncTabState(); const st = T.st;
+  eq('CNC tab: starts as a cross-hole job on a machining center', [st.task, st.machine.type], ['crosshole', 'mc']);
+  ok('CNC tab: no bore yet → asks for it, no program', /Enter the main-bore diameter/.test(E.cncTabInner()) && !/cncCode/.test(E.cncTabInner()));
+  st.material = 'stainless'; st.sub = 'aust'; st.sfRow = 14; st.dims.main = 8; st.cnc.main = 8; st.cnc.cross = 3; st.cnc.depth = 20;
+  const h = E.cncTabInner(), R = E.recommend(st);
+  ok('CNC tab: Ø8 stainless → UF2550 and a program', /UF2550/.test(h) && /id="cncCode"/.test(h), R.sku);
+  ok('CNC tab: program carries the Guide speed and feed (7500 / F250)', /#103 = 7500/.test(h) && /#104 = 250\./.test(h));
+  st.dims.main = 25; st.cnc.main = 25;
+  ok('CNC tab: Ø25 bore → no cross-hole program, says why', /No cross-hole brush/.test(E.cncTabInner()) && !/cncCode/.test(E.cncTabInner()));
+  ok('CNC news pop-up ends mid-January 2027', E.CNC_NEWS_UNTIL === Date.UTC(2027, 0, 16));
+  E.APP.view = ''; E.APP.cnc = null;
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
