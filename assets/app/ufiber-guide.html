@@ -3725,7 +3725,23 @@ function cncPart(st) {
     blind: !!c.blind, bottom: c.bottom ?? null,
     shape: c.shape || 'T',
     strokes: c.strokes || 2,
+    rpm: c.rpm ?? null, feed: c.feed ?? null,
   };
+}
+
+/* speed and feed from the Speeds & feeds calculator (the same sfCross the result uses).
+   When the main bore entered here differs from the job's, the calculator is run again for it. */
+function cncRec(R, st, main) {
+  const p = R.params, mach = st.machine?.maxRpm || null;
+  const out = { rpm: p.rpm, feed: p.feed, feedRange: p.feedRange || null, src: 'setup' };
+  if (main > 0 && main !== Number(st.dims?.main) && typeof sfCross === 'function') {
+    try {
+      const c = sfCross({ row: sfRowOf(st), bore: main, grit: R.grit.grit, mode: TASKS[st.task]?.mode === 'polish' ? 'polish' : 'deburr', size: R.dia });
+      if (c && c.rpm && c.family === 'crosshole') Object.assign(out, { rpm: c.rpm, feed: c.feed ?? out.feed, feedRange: c.feedRange || out.feedRange, src: 'bore' });
+    } catch (e) { }
+  }
+  if (mach && out.rpm > mach) out.rpm = mach;
+  return out;
 }
 
 /* everything the generators need, in mm and mm/min, plus the checks the program will make */
@@ -3734,6 +3750,9 @@ function cncContext(R, st) {
   const wet = !/air|dry/i.test(p.coolant || '') || /wet/i.test(p.coolant || '');
   if (store.get('ufg_cnc', {}).cool === undefined) M.cool = wet ? 'M08' : '';
   const L = cncLen(R.dia, R.grit.grit), max = CROSS[R.dia]?.max || 14000;
+  const rec = cncRec(R, st, P.main);
+  const rpm = P.rpm > 0 ? P.rpm : rec.rpm, feed = P.feed > 0 ? P.feed : rec.feed;
+  const own = (P.rpm > 0 && P.rpm !== rec.rpm) || (P.feed > 0 && P.feed !== rec.feed);
   const errs = [], need = [];
   if (!(P.depth > 0)) need.push('depth');
   if (!(P.cross > 0)) need.push('cross');
@@ -3741,15 +3760,15 @@ function cncContext(R, st) {
   if (P.blind && !(P.bottom > 0)) need.push('bottom');
   const far = (P.depth || 0) + (P.cross || 0) / 2 + CNC_CLEAR, near = (P.depth || 0) - (P.cross || 0) / 2 - CNC_CLEAR;
   if (!need.length) {
-    if (p.rpm > max) errs.push(`${fmtN(p.rpm)} RPM is above the ${fmtN(max)} RPM maximum of this brush.`);
-    if (st.machine?.maxRpm && p.rpm > st.machine.maxRpm) errs.push(`${fmtN(p.rpm)} RPM is above your spindle's ${fmtN(st.machine.maxRpm)} RPM.`);
+    if (rpm > max) errs.push(`${fmtN(rpm)} RPM is above the ${fmtN(max)} RPM maximum of this brush.`);
+    if (st.machine?.maxRpm && rpm > st.machine.maxRpm) errs.push(`${fmtN(rpm)} RPM is above your spindle's ${fmtN(st.machine.maxRpm)} RPM.`);
     if (near <= 0) errs.push(`The stroke would start ${lenOut(-near)} ${lenU()} outside the bore. The cross hole must be at least ${lenOut(P.cross / 2 + CNC_CLEAR)} ${lenU()} deep (its radius + 5 mm), because the brush may only turn inside the bore.`);
     if (P.blind && far > P.bottom - 1) errs.push(`The brush tip would reach ${lenOut(far)} ${lenU()}, closer than 1 mm to the bore bottom at ${lenOut(P.bottom)} ${lenU()}.`);
     if (far > L - CNC_GRIP) errs.push(`The tip has to reach ${lenOut(far)} ${lenU()}, but this ${lenOut(L)} ${lenU()} brush leaves only ${lenOut(L - CNC_GRIP)} ${lenU()} below the 30 mm grip. Ask NOGA about the long version.`);
     if (P.cross >= P.main) errs.push('The cross hole must be smaller than the main bore.');
     else if (P.shape === 'X' && P.cross > 0.7 * P.main) errs.push(`For a hole that crosses on both sides, the cross hole should be at most 70% of the main bore (Ø${lenOut(0.7 * P.main)}).`);
   }
-  return { M, P, R, p, L, max, far, near, errs, need, wet };
+  return { M, P, R, p, L, max, far, near, errs, need, wet, rec, rpm, feed, own };
 }
 
 /* numbers in the program: mm, or inch when the guide is set to inches (the machine must then be in G20 / G70) */
@@ -3758,17 +3777,18 @@ function cncNums(C) {
   const n = (v, dp) => { const s = (+v).toFixed(dp); return s.indexOf('.') >= 0 ? s.replace(/0+$/, '').replace(/\.$/, '.') : s + '.'; };
   const len = v => n(v * k, lp), feed = v => n(v * k, isIn() ? 1 : 0), int = v => String(Math.round(v));
   const t = v => String(+(v * k).toFixed(lp)), tf = v => String(+(v * k).toFixed(isIn() ? 1 : 0));   // plain numbers for comments
-  const { M, P, R, p } = C;
+  const { M, P, R, p, rpm, feed: fdv, rec } = C;
   return {
     unit: isIn() ? 'INCH' : 'MM', len, feed, int,
-    depth: len(P.depth), cross: len(P.cross), clear: len(CNC_CLEAR), rpm: int(p.rpm), fd: feed(p.feed), strokes: int(P.strokes),
+    depth: len(P.depth), cross: len(P.cross), clear: len(CNC_CLEAR), rpm: int(rpm), fd: feed(fdv), strokes: int(P.strokes),
     entry: feed(M.entry), safe: len(M.safeZ), dwell: n(M.dwell, 1), max: int(C.max), bottom: P.blind ? len(P.bottom) : '0', L: len(C.L),
     main: len(P.main), shape: P.shape === 'X' ? '1' : '0', grip: len(CNC_GRIP), one: len(1), top: len(1),
     cool: (M.cool || '').trim().toUpperCase(),
     head: [
       `Brush: ${R.sku} / ${R.desc} - D${R.dia} #${R.grit.grit} cross-hole`,
       `Main bore D${t(P.main)} - cross hole D${t(P.cross)} at Z-${t(P.depth)} - ${P.shape === 'X' ? 'crosses both sides' : 'T-hole'}${P.blind ? ' - blind bore' : ''}`,
-      `UFIBER Guide: ${int(p.rpm)} RPM - F${tf(p.feed)} - stroke ${t(P.cross + 2 * CNC_CLEAR)} - ${int(P.strokes)} strokes per direction - CW then CCW`,
+      `${C.own ? 'Customer values' : 'UFIBER speeds calculator'}: ${int(rpm)} RPM - F${tf(fdv)} - stroke ${t(P.cross + 2 * CNC_CLEAR)} - ${int(P.strokes)} strokes per direction - CW then CCW`,
+      ...(C.own ? [`UFIBER speeds calculator gave ${int(rec.rpm)} RPM - F${tf(rec.feed)}`] : []),
       `Coolant: ${String(p.coolant || '').replace(/[()]/g, '')}`,
       `Units ${isIn() ? 'INCH - machine in inch mode' : 'MM'} - tool length = BRUSH TIP - Z0 = face where the main bore starts`,
     ],
@@ -4047,7 +4067,15 @@ function cncBody(R, st) {
         <div class="field"><label>Strokes per direction</label>${seg('strokes', [[2, '2'], [3, '3']], P.strokes)}<span class="hint">NOGA: 2–3 each way</span></div>
       </div>
 
-      <details class="cnc-mach" id="cncMach"${APP.cncMachOpen ? ' open' : ''}><summary><span class="cnc-n">3</span><b>Machine settings</b><span class="tiny">${esc(M.cool || 'no coolant code')} · O${esc(M.prog)} · dwell ${M.dwell} s · safe Z ${lenOut(M.safeZ)}</span></summary>
+      <div class="cnc-step"><span class="cnc-n">3</span><b>Speed and feed</b><span class="tiny">From the UFIBER speeds calculator · change if you need to</span></div>
+      <div class="cnc-fields">
+        ${field('cncRpm', 'Spindle speed', C.rpm, `Calculator: <b>${fmtN(C.rec.rpm)}</b> RPM · brush max ${fmtN(C.max)}${C.rec.src === 'bore' ? ` · for the Ø${lenOut(P.main)} bore` : ''}`, 'RPM').replace('placeholder="—"', `placeholder="${C.rec.rpm}"`)}
+        ${field('cncFeed', 'Stroke feed', isIn() ? +(C.feed / 25.4).toFixed(1) : C.feed, `Calculator: <b>${feedOut(C.rec.feed)}</b>${C.rec.feedRange ? ` · NOGA ${feedOut(C.rec.feedRange[0])}–${feedOut(C.rec.feedRange[1])}` : ''} ${feedU()}`, feedU()).replace('placeholder="—"', `placeholder="${feedOut(C.rec.feed)}"`)}
+      </div>
+      ${C.own ? `<p class="small" style="margin:8px 0 0">${I.info.replace('<svg', '<svg width="16" height="16" style="vertical-align:-3px;color:var(--warn)"')} Your own values are in the program. <button type="button" class="btn ghost small" id="cncRecBack">Use the calculator values</button></p>` : ''}
+      ${C.feed && C.rec.feedRange && (C.feed < C.rec.feedRange[0] || C.feed > C.rec.feedRange[1]) ? `<div class="callout note">${I.info}<div><b>Feed outside NOGA's range</b>NOGA's cross-hole table for this material is ${feedOut(C.rec.feedRange[0])}–${feedOut(C.rec.feedRange[1])} ${feedU()}. A feed well above it broke brushes in field trials.</div></div>` : ''}
+
+      <details class="cnc-mach" id="cncMach"${APP.cncMachOpen ? ' open' : ''}><summary><span class="cnc-n">4</span><b>Machine settings</b><span class="tiny">${esc(M.cool || 'no coolant code')} · O${esc(M.prog)} · dwell ${M.dwell} s · safe Z ${lenOut(M.safeZ)}</span></summary>
         <div class="cnc-fields">
           <div class="field"><label for="cncCool">Coolant ON code</label><div class="inp"><input id="cncCool" data-cnc="cncCool" type="text" value="${esc(M.cool)}" placeholder="none"/></div><span class="hint">${C.wet ? 'This material runs wet.' : `NOGA: ${esc(C.p.coolant)}. Put your air-blast code, or leave it empty.`}</span></div>
           <div class="field"><label for="cncProg">Program number</label><div class="inp"><input id="cncProg" data-cnc="cncProg" type="text" inputmode="numeric" value="${esc(M.prog)}"/></div><span class="hint">FANUC and MAZAK O-number</span></div>
@@ -4059,8 +4087,8 @@ function cncBody(R, st) {
       </details>
     </div>
     <div class="cnc-out">
-      <div class="cnc-step"><span class="cnc-n">4</span><b>Program</b>${ready ? `<span class="tiny num">${esc(cncFileName(C))} · ${esc(CNC_CTRL[M.ctrl].name)}</span>` : ''}</div>
-      ${ready ? `<div class="cnc-sum"><span>${fmtN(C.p.rpm)} RPM</span><span>F${feedOut(C.p.feed)} ${feedU()}</span><span>Stroke ${lenOut(P.cross + 2 * CNC_CLEAR)} ${lenU()}</span><span>Tip Z${C.far > 0 ? '−' : ''}${lenOut(Math.abs(C.far))} ↔ Z${C.near > 0 ? '−' : '+'}${lenOut(Math.abs(C.near))}</span><span>${P.strokes}× CW, ${P.strokes}× CCW</span></div>` : ''}
+      <div class="cnc-step"><span class="cnc-n">5</span><b>Program</b>${ready ? `<span class="tiny num">${esc(cncFileName(C))} · ${esc(CNC_CTRL[M.ctrl].name)}</span>` : ''}</div>
+      ${ready ? `<div class="cnc-sum"><span>${fmtN(C.rpm)} RPM</span><span>F${feedOut(C.feed)} ${feedU()}</span><span>Stroke ${lenOut(P.cross + 2 * CNC_CLEAR)} ${lenU()}</span><span>Tip Z${C.far > 0 ? '−' : ''}${lenOut(Math.abs(C.far))} ↔ Z${C.near > 0 ? '−' : '+'}${lenOut(Math.abs(C.near))}</span><span>${P.strokes}× CW, ${P.strokes}× CCW</span></div>` : ''}
       ${C.errs.map(e => `<div class="callout warn">${I.warn}<div><b>Fix before running</b>${esc(e)} The program stops with an alarm.</div></div>`).join('')}
       ${ready ? `<pre class="cnc-code" id="cncCode" tabindex="0" aria-label="CNC program">${esc(cncProgram(C))}</pre>
       <div class="row" style="margin-top:10px"><button class="btn primary small" id="cncCopy"${C.errs.length ? ' disabled' : ''}>${I.copy} Copy program</button><button class="btn small" id="cncSave"${C.errs.length ? ' disabled' : ''}>Download ${esc(cncFileName(C))}</button></div>`
@@ -4083,7 +4111,8 @@ function cncSetMach(k, v) { const m = store.get('ufg_cnc', {}); m[k] = v; store.
 
 if (typeof document !== 'undefined') {
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-cncctrl],[data-cncseg],#cncCopy,#cncSave'); if (!t || !APP.ws) return;
+  const t = e.target.closest('[data-cncctrl],[data-cncseg],#cncCopy,#cncSave,#cncRecBack'); if (!t || !APP.ws) return;
+  if (t.id === 'cncRecBack') { const c = APP.ws.cnc || (APP.ws.cnc = {}); c.rpm = null; c.feed = null; cncRefresh(); return; }
   if (t.dataset.cncctrl) { cncSetMach('ctrl', t.dataset.cncctrl); cncRefresh(); return; }
   if (t.dataset.cncseg) {
     const c = APP.ws.cnc || (APP.ws.cnc = {}), v = t.dataset.v;
@@ -4113,6 +4142,8 @@ document.addEventListener('input', e => {
     if (id === 'cncCross') c.cross = lenIn(v);
     if (id === 'cncMain') c.main = lenIn(v);
     if (id === 'cncBottom') c.bottom = lenIn(v);
+    if (id === 'cncRpm') c.rpm = Math.round(parseFloat(v)) || null;
+    if (id === 'cncFeed') c.feed = (parseFloat(v) || 0) * (isIn() ? 25.4 : 1) || null;
     if (id === 'cncCool') cncSetMach('cool', v.trim().toUpperCase());
     if (id === 'cncProg') cncSetMach('prog', v.replace(/\D/g, '').slice(0, 5));
     if (id === 'cncDwell') cncSetMach('dwell', Math.max(0.5, parseFloat(v) || CNC_DEF.dwell));

@@ -749,6 +749,16 @@ We are facing horizontal and vertical line mark on chamfer of 0.17 x45.`;
   ok('a cross hole too close to the face is refused', E.cncContext(...job({ main: 8, cross: 4, depth: 5 })).errs.length === 1);
   ok('a cross hole as big as the main bore is refused', E.cncContext(...job({ main: 8, cross: 8, depth: 20 })).errs.some(e => /smaller than the main bore/.test(e)));
   ok('a blind bore too shallow for the stroke is refused', E.cncContext(...job({ main: 8, cross: 4, depth: 20 }, { blind: true, bottom: 26 })).errs.some(e => /bore bottom/.test(e)));
+  {
+    const [R2, st2] = job({ main: 8, cross: 4, depth: 20 });
+    const c0 = E.cncContext(R2, st2);
+    eq('speed and feed come from the speeds calculator', [c0.rpm, c0.feed, c0.own], [R2.params.rpm, R2.params.feed, false]);
+    st2.cnc.main = 9; const c1 = E.cncContext(R2, st2);
+    ok('a different main bore re-runs the calculator for that bore', c1.rec.src === 'bore' && c1.rpm > 0, c1.rec);
+    st2.cnc.main = 8; st2.cnc.rpm = 6000; st2.cnc.feed = 280; const c2 = E.cncContext(R2, st2), f2 = E.cncProgram(c2);
+    ok('the customer can override speed and feed, and the program says so', c2.own && f2.includes('#103 = 6000 ') && f2.includes('#104 = 280.') && /Customer values: 6000 RPM[\s\S]*calculator gave 7500 RPM/.test(f2), f2.slice(0, 600));
+    st2.cnc.rpm = 15000; ok('an override above the brush maximum is refused', E.cncContext(R2, st2).errs.some(e => /maximum of this brush/.test(e)));
+  }
   ok('a hole beyond the brush reach is refused', E.cncContext(...job({ main: 8, cross: 4, depth: 98 })).errs.some(e => /grip/.test(e)));
 }
 
