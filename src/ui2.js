@@ -369,6 +369,7 @@ function result() {
       </section>
     </div>
   </div>
+  ${cncPanel(R, st)}
   <section class="panel" aria-labelledby="tWhy" style="margin-top:16px"><div class="panel-t"><h2 id="tWhy">Why this tool?</h2></div><div class="why">${R.why.map(w => `<div><b>${esc(w.t)}</b>${esc(w.d)}</div>`).join('')}</div></section>
   <div id="chatSlot" class="no-print"></div>
   <div class="grid2" style="margin-top:16px">

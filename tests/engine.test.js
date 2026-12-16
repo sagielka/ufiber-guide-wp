@@ -13,10 +13,10 @@ const ctx = { console, module: { exports: {} }, navigator: { language: 'en' }, l
 vm.createContext(ctx);
 vm.runInContext(
   [fs.readFileSync(path.join(SRC, 'cases_block.txt'), 'utf8'),
-   load('engine.js'), load('sf.js'), load('msg.js'), load('nlu.js'), load('ui1.js'), load('ui4.js'), load('ui7.js'), load('share.js')].join('\n') +
+   load('engine.js'), load('sf.js'), load('msg.js'), load('nlu.js'), load('ui1.js'), load('ui4.js'), load('cnc.js'), load('ui7.js'), load('share.js')].join('\n') +
   '\n;globalThis.__F = typeof AI_FACTS === "function" ? AI_FACTS : null;\n;globalThis.__C = typeof AI_CASES === "function" ? AI_CASES : null;\n;globalThis.__CASES = typeof CASES !== "undefined" ? CASES : [];' +
   '\n;globalThis.__E = { parseText, recommend, gradesIn, gradeInfo, cleanGrades, SHARE, scrubContact, scrubToolWords, dedupeDims, msgRead, caseCount, splitJobs, jobText, NLU,' +
-  ' xParse, xConvert, xFind, xCompact, skuSurface, skuCross, skuPoint, skuDisc, DISC_GRITS, ACCESSORIES, MAX_RPM, SURFACE, SURFACE_LIMITS, GRITS,' +
+  ' cncContext, cncProgram, cncFits, xParse, xConvert, xFind, xCompact, skuSurface, skuCross, skuPoint, skuDisc, DISC_GRITS, ACCESSORIES, MAX_RPM, SURFACE, SURFACE_LIMITS, GRITS,' +
   ' newState: () => ({ task: null, feature: null, material: null, sub: null, burr: "light", dims: {},' +
   ' machine: { type: "mc", maxRpm: null, iface: null, coolant: true, uneven: false }, override: {} }) };',
   ctx
@@ -725,6 +725,41 @@ We are facing horizontal and vertical line mark on chamfer of 0.17 x45.`;
   eq('"after chamfering" and "chamfer cutter" are not the feature', [E.parseText('burr at hole edge after chamfering, EN4A rod').feature, E.parseText('burr on the edge left by the chamfer cutter').feature], ['hole', 'edge']);
   const link = E.SHARE.encode ? E.SHARE.encode(st) : null;
   if (link) ok('a chamfer setup survives a share link', E.SHARE.decode(link)?.feature === 'chamfer', link);
+}
+
+/* ---- the cross-hole CNC program: same cycle in all four dialects, limits checked before download (1.7.0) ---- */
+{
+  const job = (dims, cnc, machine) => { const st = E.newState(); Object.assign(st, { task: 'crosshole', feature: 'cross', material: 'stainless', sub: 'aust', dims, cnc: cnc || {} }); if (machine) st.machine.type = machine; return [E.recommend(st), st]; };
+  const [R, st] = job({ main: 8, cross: 4, depth: 20 });
+  ok('a cross-hole job on a machining centre gets a program', E.cncFits(R, st));
+  ok('no program for a Swiss-type lathe yet', !E.cncFits(...job({ main: 8, cross: 4 }, {}, 'swiss')));
+  const C = E.cncContext(R, st);
+  eq('tip goes 5 mm past each side of the cross hole', [C.far, C.near], [27, 13]);
+  eq('nothing missing and nothing wrong for a normal job', [C.need, C.errs], [[], []]);
+  eq('overall length of the Ø5 #800 brush', C.L, 130);
+  const prog = k => { C.M.ctrl = k; return E.cncProgram(C); };
+  const f = prog('FANUC'), s = prog('SINUMERIK'), o = prog('OKUMA'), m = prog('MAZAK');
+  ok('FANUC: inserts stopped, CW then CCW, stops before leaving, M99', /G01 Z#120 F#106[\s\S]*M03 S#103[\s\S]*M05[\s\S]*M04 S#103[\s\S]*M05[\s\S]*G01 Z1\. F#106[\s\S]*M99/.test(f));
+  ok('SINUMERIK: R-params, WHILE loops and RET', /R105 = 2 /.test(s) && (s.match(/WHILE R130 < R105/g) || []).length === 2 && /RET$/.test(s));
+  ok('OKUMA: VC-vars, label loops and RTS', /IF \[VC130 LT VC105\] NLP1/.test(o) && /IF \[VC130 LT VC105\] NLP2/.test(o) && /RTS$/.test(o));
+  ok('MAZAK says EIA mode', /EIA mode, not MAZATROL/.test(m));
+  ok('no comment in any dialect nests brackets', [f, m, o].every(t => t.split('\n').every(l => !/\([^)]*\(/.test(l))));
+  ok('the program carries the RPM and feed of the setup', f.includes(`#103 = ${R.params.rpm} `) && f.includes(`#104 = ${R.params.feed}.`));
+  eq('a missing depth asks for it instead of guessing', E.cncContext(...job({ main: 8, cross: 4 })).need, ['depth']);
+  ok('a cross hole too close to the face is refused', E.cncContext(...job({ main: 8, cross: 4, depth: 5 })).errs.length === 1);
+  ok('a cross hole as big as the main bore is refused', E.cncContext(...job({ main: 8, cross: 8, depth: 20 })).errs.some(e => /smaller than the main bore/.test(e)));
+  ok('a blind bore too shallow for the stroke is refused', E.cncContext(...job({ main: 8, cross: 4, depth: 20 }, { blind: true, bottom: 26 })).errs.some(e => /bore bottom/.test(e)));
+  {
+    const [R2, st2] = job({ main: 8, cross: 4, depth: 20 });
+    const c0 = E.cncContext(R2, st2);
+    eq('speed and feed come from the speeds calculator', [c0.rpm, c0.feed, c0.own], [R2.params.rpm, R2.params.feed, false]);
+    st2.cnc.main = 9; const c1 = E.cncContext(R2, st2);
+    ok('a different main bore re-runs the calculator for that bore', c1.rec.src === 'bore' && c1.rpm > 0, c1.rec);
+    st2.cnc.main = 8; st2.cnc.rpm = 6000; st2.cnc.feed = 280; const c2 = E.cncContext(R2, st2), f2 = E.cncProgram(c2);
+    ok('the customer can override speed and feed, and the program says so', c2.own && f2.includes('#103 = 6000 ') && f2.includes('#104 = 280.') && /Customer values: 6000 RPM[\s\S]*calculator gave 7500 RPM/.test(f2), f2.slice(0, 600));
+    st2.cnc.rpm = 15000; ok('an override above the brush maximum is refused', E.cncContext(R2, st2).errs.some(e => /maximum of this brush/.test(e)));
+  }
+  ok('a hole beyond the brush reach is refused', E.cncContext(...job({ main: 8, cross: 4, depth: 98 })).errs.some(e => /grip/.test(e)));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
