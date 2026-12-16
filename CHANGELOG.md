@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.9.3 – 2026-12-16
+- CNC cycle drawing, clearer labels:
+  - The drawing is made for the width it is shown at, so its text is real
+    13 px on every screen. It used to shrink to about 10 px in a narrow
+    column. It redraws when the window changes size.
+  - The working zone (just above the near point to just below the far point)
+    always gets most of the height. A deep hole is drawn broken, with break
+    lines; the numbers still carry the real sizes. In a 0.156 in bore with
+    the cross hole 2.7 in deep, the stroke zone is about 200 px tall instead
+    of about 40 px.
+  - The blind-bore bottom is written under the part ("bottom at … from
+    Z0"), so it no longer collides with the stroke label.
+  - When the near point is right under Z0, the near label goes below its
+    line and the depth label goes beside the stroke bracket.
+  - Labels have a halo in the colour behind them.
+- New browser test: across 12 hard parts (deep, tiny, big, blind, both
+  sides), mm and inch, wide and phone widths, and every frame of the cycle,
+  no label covers another label or a dimension line, and none leaves the
+  drawing.
+
 ## 1.9.2 – 2026-12-16
 - New: "Send link" next to Copy program and Download. The link opens the CNC
   tab with the same program: material, bore, cross hole, depth, blind

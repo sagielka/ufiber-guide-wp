@@ -456,6 +456,42 @@ async def main():
                await page6.evaluate("() => localStorage.getItem('ufg_cnc') === null && localStorage.getItem('ufg_units') === null"))
             await ctx2.close()
 
+            # --- CNC cycle drawing: no label covers another label or a dimension line, nothing leaves the drawing,
+            #     and the text is drawn at the size it is shown (1.9.3: deep, small, blind and both-sides holes) ---
+            page7 = await ctx.new_page()
+            page7.on('pageerror', lambda e: errors.append(str(e)[:120]))
+            await page7.goto(url + '#/cnc')
+            await page7.wait_for_timeout(500)
+            await page7.fill('#cncMain', '8'); await page7.wait_for_timeout(700)
+            await page7.add_style_tag(content='#cnArr,#cnBrush,#cnN,#cnW,#cnBurr{transition:none!important} .cnc-spin.on{animation:none!important}')
+            clash = await page7.evaluate("""() => {
+                const parts = [[3.96, 3.05, 68.58, 'T', 76.2], [3.96, 3.05, 68.58, 'T', 67.06], [3, 1, 6], [12, 8, 90, 'X'], [8, 5, 9, 'X', 20],
+                  [16, 2, 8, 'T', 15], [5, 0.8, 100], [19.5, 13, 12, 'X'], [8, 3, 20, 'T', 27.5], [4, 2.5, 5, 'X', 12], [19.5, 13, 110, 'X', 200], [6, 4, 7, 'T', 300]];
+                const hit = (a, c, m = 1) => a.left < c.right - m && c.left < a.right - m && a.top < c.bottom - m && c.top < a.bottom - m;
+                const out = new Set();
+                for (const [main, cross, depth, shape = 'T', bottom] of parts) for (const units of ['mm', 'in']) for (const w of [560, 324]) {
+                  APP.units = units; const st = APP.cnc.st; st.dims.main = main; st.override = {};
+                  st.cnc = { main, cross, depth, shape, blind: !!bottom, bottom: bottom || null, strokes: 2 };
+                  APP.cncSimW = w; cncRefresh(); if (APP.cncSimT) cncSimToggle();
+                  const box = document.getElementById('cncSim'); if (!box) { out.add(`${main}/${cross}/${depth}: no drawing`); continue; }
+                  box.style.width = w + 'px'; cncSimFit();
+                  const svg = box.querySelector('svg'), sb = svg.getBoundingClientRect(), tag = `${main}/${cross}/${depth}${shape === 'X' ? ' X' : ''}${bottom ? ' blind ' + bottom : ''} ${units} ${w}px`;
+                  if (Math.abs(sb.width / +svg.getAttribute('width') - 1) > .02) out.add(`${tag}: scaled`);
+                  APP.cncSimC.F.forEach((f, k) => {
+                    cncSimApply(k);
+                    const ts = [...svg.querySelectorAll('text')].filter(t => getComputedStyle(t.closest('#cnArr') || t).opacity !== '0' && t.getBoundingClientRect().width).map(t => ({ t: t.textContent, r: t.getBoundingClientRect() }));
+                    const ls = [...svg.querySelectorAll('.dl')].map(l => l.getBoundingClientRect());
+                    ts.forEach((a, i) => {
+                      if (a.r.left < sb.left - 1 || a.r.right > sb.right + 1 || a.r.bottom > sb.bottom + 1) out.add(`${tag}: "${a.t}" outside`);
+                      ts.slice(i + 1).forEach(c => { if (hit(a.r, c.r)) out.add(`${tag}: "${a.t}" / "${c.t}"`); });
+                      ls.forEach(L => { if (hit(a.r, { left: L.left - .5, right: L.right + .5, top: L.top - .5, bottom: L.bottom + .5 })) out.add(`${tag}: "${a.t}" on a line`); });
+                    });
+                  });
+                }
+                APP.units = 'mm'; return [...out];
+            }""")
+            ok('CNC drawing: no label covers another or a dimension line, none leaves the drawing (12 parts, mm and inch, wide and phone)', not clash, clash[:4])
+
             ok('no page errors anywhere', not errors, errors[:2])
             await browser.close()
     finally:
