@@ -525,7 +525,8 @@ body.kb #view:focus-visible{ outline:2px solid var(--accent); outline-offset:4px
 .cnc-stepper input{ width:56px; border:0; text-align:center; font:700 18px/1 var(--f-num); background:transparent; color:var(--ink); -moz-appearance:textfield }
 .cnc-stepper input::-webkit-outer-spin-button,.cnc-stepper input::-webkit-inner-spin-button{ -webkit-appearance:none; margin:0 }
 .cnc-sim{ border:1px solid var(--line); border-radius:var(--r-s); background:var(--surface); margin-bottom:12px; overflow:hidden }
-.cnc-sim-svg svg{ display:block; width:100%; height:auto; max-height:430px }
+.cnc-sim-svg svg{ display:block; width:100%; height:auto }   /* drawn for the width it is shown at, so the text is its real size */
+.cnc-sim-note{ padding:7px 12px; border-top:1px solid var(--line); font-size:12.5px; line-height:1.4; color:var(--ink-2) }
 .cnc-sim-bar .btn{ white-space:nowrap; flex:none }
 .cnc-sim-bar{ display:flex; align-items:center; gap:12px; padding:8px 12px; border-top:1px solid var(--line); background:var(--surface-2) }
 .cnc-sim-cap{ font-weight:600; font-size:14px; line-height:1.35 }
@@ -533,7 +534,7 @@ body.kb #view:focus-visible{ outline:2px solid var(--accent); outline-offset:4px
 .cnc-spin{ transform-box:fill-box; transform-origin:center }
 .cnc-spin.on{ animation:cncSpin .18s linear infinite } .cnc-spin.on.ccw{ animation-direction:reverse }
 @keyframes cncSpin{ 0%{ transform:scaleX(1) } 50%{ transform:scaleX(.55) } 100%{ transform:scaleX(1) } }
-@media (prefers-reduced-motion: reduce){ .cnc-spin.on{ animation:none } #cnBrush{ transition:none !important } }
+@media (prefers-reduced-motion: reduce){ .cnc-spin.on{ animation:none } #cnBrush,#cnoBrush{ transition:none !important } }
 @media (max-width:560px){ .cnc-opts{ grid-template-columns:1fr } }
 
 /* a visible focus for typed fields (the input itself draws no outline) */

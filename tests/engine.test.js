@@ -748,7 +748,10 @@ We are facing horizontal and vertical line mark on chamfer of 0.17 x45.`;
   eq('a missing depth asks for it instead of guessing', E.cncContext(...job({ main: 8, cross: 4 })).need, ['depth']);
   ok('a cross hole too close to the face is refused', E.cncContext(...job({ main: 8, cross: 4, depth: 5 })).errs.length === 1);
   ok('a cross hole as big as the main bore is refused', E.cncContext(...job({ main: 8, cross: 8, depth: 20 })).errs.some(e => /smaller than the main bore/.test(e)));
-  ok('a blind bore too shallow for the stroke is refused', E.cncContext(...job({ main: 8, cross: 4, depth: 20 }, { blind: true, bottom: 26 })).errs.some(e => /bore bottom/.test(e)));
+  ok('a blind bore with the bottom at the cross hole is refused', E.cncContext(...job({ main: 8, cross: 4, depth: 20 }, { blind: true, bottom: 22.5 })).errs.some(e => /bore bottom/.test(e)));
+  { const C = E.cncContext(...job({ main: 8, cross: 4, depth: 20 }, { blind: true, bottom: 26 }));
+    ok('a blind bottom close to the cross hole: the stroke ends 1 mm above it (NOGA, FT24)', C.short && C.far === 25 && !C.errs.length && C.near === 13);
+    ok('the program says so', /stroke ends 1 mm above the bottom/.test(E.cncProgram(C))); }
   {
     const [R2, st2] = job({ main: 8, cross: 4, depth: 20 });
     const c0 = E.cncContext(R2, st2);

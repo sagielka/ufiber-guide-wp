@@ -535,7 +535,8 @@ body.kb #view:focus-visible{ outline:2px solid var(--accent); outline-offset:4px
 .cnc-stepper input{ width:56px; border:0; text-align:center; font:700 18px/1 var(--f-num); background:transparent; color:var(--ink); -moz-appearance:textfield }
 .cnc-stepper input::-webkit-outer-spin-button,.cnc-stepper input::-webkit-inner-spin-button{ -webkit-appearance:none; margin:0 }
 .cnc-sim{ border:1px solid var(--line); border-radius:var(--r-s); background:var(--surface); margin-bottom:12px; overflow:hidden }
-.cnc-sim-svg svg{ display:block; width:100%; height:auto; max-height:430px }
+.cnc-sim-svg svg{ display:block; width:100%; height:auto }   /* drawn for the width it is shown at, so the text is its real size */
+.cnc-sim-note{ padding:7px 12px; border-top:1px solid var(--line); font-size:12.5px; line-height:1.4; color:var(--ink-2) }
 .cnc-sim-bar .btn{ white-space:nowrap; flex:none }
 .cnc-sim-bar{ display:flex; align-items:center; gap:12px; padding:8px 12px; border-top:1px solid var(--line); background:var(--surface-2) }
 .cnc-sim-cap{ font-weight:600; font-size:14px; line-height:1.35 }
@@ -543,7 +544,7 @@ body.kb #view:focus-visible{ outline:2px solid var(--accent); outline-offset:4px
 .cnc-spin{ transform-box:fill-box; transform-origin:center }
 .cnc-spin.on{ animation:cncSpin .18s linear infinite } .cnc-spin.on.ccw{ animation-direction:reverse }
 @keyframes cncSpin{ 0%{ transform:scaleX(1) } 50%{ transform:scaleX(.55) } 100%{ transform:scaleX(1) } }
-@media (prefers-reduced-motion: reduce){ .cnc-spin.on{ animation:none } #cnBrush{ transition:none !important } }
+@media (prefers-reduced-motion: reduce){ .cnc-spin.on{ animation:none } #cnBrush,#cnoBrush{ transition:none !important } }
 @media (max-width:560px){ .cnc-opts{ grid-template-columns:1fr } }
 
 /* a visible focus for typed fields (the input itself draws no outline) */
@@ -1968,7 +1969,7 @@ const APP = {
   ws: null, rec: null, 
   fx: null, fixCtx: null, parsed: null, cbStep: 0, cbTimer: null,
 };
-const APP_VERSION = '1.9.2';      /* kept in step with the WordPress plugin by build_release.py */
+const APP_VERSION = '1.9.3';      /* kept in step with the WordPress plugin by build_release.py */
 const APP_BUILT = '2026-10-04';
 const newState = () => ({ task: null, feature: null, material: null, sub: null, burr: 'light', dims: {}, machine: { type: 'mc', maxRpm: null, iface: null, coolant: true, uneven: false }, override: {} });
 
@@ -3811,17 +3812,20 @@ function cncContext(R, st) {
   if (!(P.cross > 0)) need.push('cross');
   if (!(P.main > 0)) need.push('main');
   if (P.blind && !(P.bottom > 0)) need.push('bottom');
-  const far = (P.depth || 0) + (P.cross || 0) / 2 + CNC_CLEAR, near = (P.depth || 0) - (P.cross || 0) / 2 - CNC_CLEAR;
+  const near = (P.depth || 0) - (P.cross || 0) / 2 - CNC_CLEAR, far0 = (P.depth || 0) + (P.cross || 0) / 2 + CNC_CLEAR;
+  // A cross hole near the bottom of a blind bore (NOGA, field trial FT24): the stroke ends 1 mm above the
+  // bottom instead of 5 mm past the cross hole. The tip must still pass the far edge of the cross hole.
+  const short = !!(P.blind && P.bottom > 0 && far0 > P.bottom - 1), far = short ? P.bottom - 1 : far0;
   if (!need.length) {
     if (rpm > max) errs.push(`${fmtN(rpm)} RPM is above the ${fmtN(max)} RPM maximum of this brush.`);
     if (st.machine?.maxRpm && rpm > st.machine.maxRpm) errs.push(`${fmtN(rpm)} RPM is above your spindle's ${fmtN(st.machine.maxRpm)} RPM.`);
     if (near <= 0) errs.push(`The stroke would start ${lenOut(-near)} ${lenU()} outside the bore. The cross hole must be at least ${lenOut(P.cross / 2 + CNC_CLEAR)} ${lenU()} deep (its radius + 5 mm), because the brush may only turn inside the bore.`);
-    if (P.blind && far > P.bottom - 1) errs.push(`The brush tip would reach ${lenOut(far)} ${lenU()}, closer than 1 mm to the bore bottom at ${lenOut(P.bottom)} ${lenU()}.`);
+    if (P.blind && P.bottom - 1 < P.depth + P.cross / 2) errs.push(`The bore bottom at ${lenOut(P.bottom)} ${lenU()} is too close to the cross hole. The brush tip has to pass the far edge of the cross hole (${lenOut(P.depth + P.cross / 2)} ${lenU()}) and still stop 1 mm above the bottom. Check both depths: the cross-hole depth is measured to its center.`);
     if (far > L - CNC_GRIP) errs.push(`The tip has to reach ${lenOut(far)} ${lenU()}, but this ${lenOut(L)} ${lenU()} brush leaves only ${lenOut(L - CNC_GRIP)} ${lenU()} below the 30 mm grip. Ask NOGA about the long version.`);
     if (P.cross >= P.main) errs.push('The cross hole must be smaller than the main bore.');
     else if (P.shape === 'X' && P.cross > 0.7 * P.main) errs.push(`For a hole that crosses on both sides, the cross hole should be at most 70% of the main bore (Ø${lenOut(0.7 * P.main)}).`);
   }
-  return { M, P, R, p, L, max, far, near, errs, need, wet, rec, rpm, feed, own };
+  return { M, P, R, p, L, max, far, near, far0, short, errs, need, wet, rec, rpm, feed, own };
 }
 
 /* numbers in the program: mm, or inch when the guide is set to inches (the machine must then be in G20 / G70) */
@@ -3840,8 +3844,9 @@ function cncNums(C) {
     cool: (M.cool || '').trim().toUpperCase(),
     head: [
       `Brush: ${R.sku} / ${R.desc} - D${R.dia} #${R.grit.grit} cross-hole`,
-      `Main bore D${t(P.main)} - cross hole D${t(P.cross)} at Z-${t(P.depth)} - ${P.shape === 'X' ? 'crosses both sides' : 'T-hole'}${P.blind ? ' - blind bore' : ''}`,
-      `${C.own ? 'Customer values' : 'UFIBER speeds calculator'}: ${int(rpm)} RPM - F${tf(fdv)} - stroke ${t(P.cross + 2 * CNC_CLEAR)} - ${int(P.strokes)} strokes per direction - CW then CCW`,
+      `Main bore D${t(P.main)} - cross hole D${t(P.cross)} at Z-${t(P.depth)} - ${P.shape === 'X' ? 'crosses both sides' : 'T-hole'}${P.blind ? ` - blind bore, bottom Z-${t(P.bottom)}` : ''}`,
+      ...(C.short ? ['Cross hole near the bottom - the stroke ends 1 mm above the bottom - NOGA practice'] : []),
+      `${C.own ? 'Customer values' : 'UFIBER speeds calculator'}: ${int(rpm)} RPM - F${tf(fdv)} - stroke ${t(C.far - C.near)} - ${int(P.strokes)} strokes per direction - CW then CCW`,
       ...(C.own ? [`UFIBER speeds calculator gave ${int(rec.rpm)} RPM - F${tf(rec.feed)}`] : []),
       `Coolant: ${String(p.coolant || '').replace(/[()]/g, '')}`,
       `Units ${isIn() ? 'INCH - machine in inch mode' : 'MM'} - tool length = BRUSH TIP - Z0 = face where the main bore starts`,
@@ -3884,12 +3889,16 @@ ${N.safety.slice(1).map(h => `(${h})`).join('\n')}
 (--- CALCULATIONS ---)
 #120 = -[#100 + #101/2 + #102]   (Far point - tip past the cross hole)
 #121 = -[#100 - #101/2 - #102]   (Near point - tip before the cross hole)
+IF [#110 EQ 0] GOTO 5
+IF [-#120 LE [#110 - ${N.one}]] GOTO 5
+#120 = -[#110 - ${N.one}]          (Blind bore: the far point stops 1 mm above the bottom)
+N5
 
 (--- SAFETY CHECKS ---)
 IF [#103 GT #109] THEN #3000 = 1 (RPM ABOVE BRUSH MAXIMUM)
 IF [#121 GT ${N.eps}] THEN #3000 = 2 (STROKE STARTS OUTSIDE THE BORE)
 IF [#110 EQ 0] GOTO 10
-IF [-#120 GT [#110 - ${N.one} + ${N.eps}]] THEN #3000 = 3 (FAR POINT HITS THE BORE BOTTOM)
+IF [-#120 LT [#100 + #101/2 - ${N.eps}]] THEN #3000 = 3 (BORE BOTTOM TOO CLOSE TO THE CROSS HOLE)
 N10
 IF [-#120 GT [#111 - #114 + ${N.eps}]] THEN #3000 = 4 (REACH LONGER THAN BRUSH - GRIP)
 IF [#101 GE [#112 + ${N.eps}]] THEN #3000 = 5 (CROSS HOLE NOT SMALLER THAN MAIN BORE)
@@ -3960,11 +3969,14 @@ R114 = ${N.grip.padEnd(10)}; Minimum shank grip
 ; --- CALCULATIONS ---
 R120 = -(R100 + R101/2 + R102)   ; Far point - tip past the cross hole
 R121 = -(R100 - R101/2 - R102)   ; Near point - tip before the cross hole
+IF (R110 > 0) AND (-R120 > R110 - ${N.one})
+  R120 = -(R110 - ${N.one})      ; Blind bore: the far point stops 1 mm above the bottom
+ENDIF
 
 ; --- SAFETY CHECKS ---
 ${chk('R103 > R109', 'RPM ABOVE BRUSH MAXIMUM')}
 ${chk(`R121 > ${N.eps}`, 'STROKE STARTS OUTSIDE THE BORE')}
-${chk(`(R110 > 0) AND (-R120 > R110 - ${N.one} + ${N.eps})`, 'FAR POINT HITS THE BORE BOTTOM')}
+${chk(`(R110 > 0) AND (-R120 < R100 + R101/2 - ${N.eps})`, 'BORE BOTTOM TOO CLOSE TO THE CROSS HOLE')}
 ${chk(`-R120 > R111 - R114 + ${N.eps}`, 'REACH LONGER THAN BRUSH - GRIP')}
 ${chk(`R101 >= R112 + ${N.eps}`, 'CROSS HOLE NOT SMALLER THAN MAIN BORE')}
 ${chk(`(R113 == 1) AND (R101 > 0.7 * R112 + ${N.eps})`, 'CROSS HOLE OVER 70 PCT OF MAIN BORE')}
@@ -4031,12 +4043,16 @@ VC114 = ${N.grip.padEnd(10)}(Minimum shank grip)
 ( --- CALCULATIONS --- )
 VC120 = -[VC100 + VC101/2 + VC102]   (Far point - tip past the cross hole)
 VC121 = -[VC100 - VC101/2 - VC102]   (Near point - tip before the cross hole)
+IF [VC110 EQ 0] NCK0
+IF [-VC120 LE [VC110 - ${N.one}]] NCK0
+VC120 = -[VC110 - ${N.one}]        (Blind bore: the far point stops 1 mm above the bottom)
+NCK0
 
 ( --- SAFETY CHECKS --- )
 IF [VC103 GT VC109] NER1
 IF [VC121 GT ${N.eps}] NER2
 IF [VC110 EQ 0] NCK1
-IF [-VC120 GT [VC110 - ${N.one} + ${N.eps}]] NER3
+IF [-VC120 LT [VC100 + VC101/2 - ${N.eps}]] NER3
 NCK1
 IF [-VC120 GT [VC111 - VC114 + ${N.eps}]] NER4
 IF [VC101 GE [VC112 + ${N.eps}]] NER5
@@ -4046,7 +4062,7 @@ NCK2
 GOTO NRUN
 ${err('NER1', 'RPM ABOVE BRUSH MAXIMUM')}
 ${err('NER2', 'STROKE STARTS OUTSIDE THE BORE')}
-${err('NER3', 'FAR POINT HITS THE BORE BOTTOM')}
+${err('NER3', 'BORE BOTTOM TOO CLOSE TO THE CROSS HOLE')}
 ${err('NER4', 'REACH LONGER THAN BRUSH - GRIP')}
 ${err('NER5', 'CROSS HOLE NOT SMALLER THAN MAIN BORE')}
 ${err('NER6', 'CROSS HOLE OVER 70 PCT OF MAIN BORE')}
@@ -4112,7 +4128,7 @@ function cncSimFrames(C) {
   let burr = 1; const dec = 1 / (2 * N + 1);
   const add = (z, rot, cap, step, wide = !!rot) => f.push({ z, rot, wide, burr: Math.max(0, +burr.toFixed(2)), cap, step });
   add('out', '', 'Brush stopped above the part, on the bore axis', 0);
-  add('far', '', 'Insert with the brush STOPPED, past the burr, to 5 mm beyond the cross hole', 1);
+  add('far', '', `Insert with the brush STOPPED, past the burr, to ${C.short ? '1 mm above the bore bottom' : '5 mm beyond the cross hole'}`, 1);
   add('far', 'CW', `Start clockwise at ${rpm} RPM, only inside the bore`, 2);
   for (let i = 1; i <= N; i++) { add('near', 'CW', `CW stroke ${i} of ${N}: pull back through the intersection`, 3); burr -= dec; add('far', 'CW', `CW stroke ${i} of ${N}: push forward through the intersection`, 3); }
   add('far', '', 'Stop the spindle and wait for a FULL stop', 4);
@@ -4122,105 +4138,185 @@ function cncSimFrames(C) {
   add('out', '', 'Withdraw with the brush STOPPED. Done.', 8);
   return f;
 }
-function cncSimGeo(C, compact) {
-  const P = C.P, far = C.far, near = C.near, zMax = Math.max(far + 10, P.blind ? P.bottom + 6 : 0, P.depth + P.cross / 2 + 14);
-  // compact = a phone: a narrower drawing, so it is shown larger and the labels stay readable
-  const L = compact ? { W: 360, X0: 44, X1: 300, cx: 160, maxB: 84, fs: 15 } : { W: 470, X0: 52, X1: 392, cx: 210, maxB: 120, fs: 12.5 };
-  const y0 = 64, s = Math.min((compact ? 230 : 250) / zMax, L.maxB / P.main, 30);
-  const hb = Math.max(14, P.main * s / 2), ch = Math.max(5, P.cross * s / 2), cx = L.cx;
-  const yBot0 = P.blind ? y0 + P.bottom * s : 0;
-  return Object.assign(L, { s, y0, hb, ch, cx, yc: y0 + P.depth * s, yb: Math.max(y0 + zMax * s, yBot0 + L.fs + 10, y0 + far * s + L.fs + 34), yFar: y0 + far * s, yNear: y0 + near * s, yBot: P.blind ? y0 + P.bottom * s : null, safe: y0 - 40, compact: !!compact });
+let cncTwC;
+function cncTextW(t, px) {
+  if (typeof document === 'undefined') return null;
+  try { const c = cncTwC || (cncTwC = document.createElement('canvas').getContext('2d')); if (!c) return null; c.font = `700 ${px}px Barlow, sans-serif`; return c.measureText(String(t)).width; } catch (e) { return null; }
+}
+/* the brush's fiber length (the L in its catalogue name), mm */
+const cncFibL = R => +((String(R.desc || '').match(/-L(\d+)/) || [])[1]) || 60;
+/* The drawing has two views, built for the width it is shown at (W), so the text is the size written here:
+   - left, TO SCALE: the part, the brush (fibers, shank, the 30 mm held in the collet) and the holder, with the
+     direction of rotation at the holder, above the part where it hides nothing;
+   - right, DETAIL A: the stroke zone zoomed, with every Z written at the line it belongs to. */
+function cncSimGeo(C, Wpx) {
+  const P = C.P, R = C.R, far = C.far, near = C.near, U = lenU();
+  const W = Math.round(Math.min(640, Math.max(300, Wpx || 470)));
+  const narrow = W < 420, fs = narrow ? 13.5 : 13, k = .92;
+  // text width: measured in the font the page really has (Barlow, or the fallback when it could not load);
+  // outside a browser, from Barlow Bold's own advances (a little over, never under)
+  const em = ch => /[mwMW]/.test(ch) ? .88 : /[A-Z]/.test(ch) ? .64 : /[.,·:;il'| ]/.test(ch) ? .28 : /[1ftrj]/.test(ch) ? .4 : .58;
+  const tw = (t, kk = k) => (cncTextW(t, fs * kk) ?? [...String(t)].reduce((a, ch) => a + em(ch), 0) * fs * kk) + 4;
+  const zs = z => (Math.abs(z) < 1e-9 ? 'Z0' : `Z${z > 0 ? '−' : '+'}${lenOut(Math.abs(z))}`);
+  const bad = !!(P.blind && P.bottom - 1 < P.depth + P.cross / 2);
+  // ---- detail A: from just above the near point to just past the far point (and the bottom when it is close)
+  const zT = Math.max(0, near - 3), bottomIn = P.blind && P.bottom - far <= 12;
+  const zB = Math.max(far + 4, P.depth + P.cross / 2 + 5, bottomIn ? P.bottom + 3 : 0);
+  const labs = [];   // right of the bore, each at the line it names
+  if (zT === 0) labs.push({ z: 0, t: ['Z0 face'], c: '--ink' });
+  labs.push({ z: near, t: [`${zs(near)} near`], c: '--accent' });
+  labs.push({ z: P.depth, t: [`Ø${lenOut(P.cross)} hole`, `center ${zs(P.depth)}`], c: '--ink' });
+  labs.push({ z: far, t: [`${zs(far)} far`], c: bad ? '--bad' : '--accent' });
+  if (P.blind) labs.push({ z: bottomIn ? P.bottom : zB, t: [`${bottomIn ? '' : '↓ '}bottom ${zs(P.bottom)}`], c: bad ? '--bad' : '--ink' });
+  const rightW = Math.max(...labs.flatMap(l => l.t.map(t => tw(t, l.t.length > 1 && t === l.t[0] ? .95 : k))));
+  const stroke = [`stroke`, `${lenOut(far - near)} ${U}`], leftW = Math.max(...stroke.map(t => tw(t))) + 14;
+  // ---- the whole job, to scale (sized first: the detail gets the rest of the width)
+  const L2 = C.L, E = L2 - CNC_GRIP, Lf = Math.min(cncFibL(R), E), ds = CROSS[R.dia]?.ds || 6;
+  const nutD = ds <= 7 ? 19 : 34, nutH = 18;   // the collet nut (ER11 / ER20 class)
+  const hw = P.main / 2 + Math.max(5, P.main * .6);
+  const zTop = Math.min(near, 0) - E - nutH - 8, zBot = (P.blind ? Math.max(P.bottom, far) : Math.max(far, P.depth + P.cross / 2)) + 8;
+  // the detail needs its labels, the stroke bracket and a bore of at least 30 px; the to-scale view gets the rest
+  const room = W - 10 - (leftW + 12 + 30 + rightW + 4);
+  const arrW = tw('CCW', 1), WoMax = Math.max(70, Math.min(room, narrow ? 96 : Math.round(Math.min(190, W * .34))));
+  const yD0 = 50, Hz = Math.min(260, Math.max(200, 8 * (zB - zT))), yD1 = yD0 + Hz;
+  const ow = so => { const xo = Math.max(24 + hw * so, nutD * .75 * so + 2, 28 + nutD / 2 * so); return { xo, Wo: xo + Math.max(hw * so, nutD / 2 * so + 6 + arrW) + 6 }; };
+  let so = (yD1 - 4) / (zBot - zTop); while (ow(so).Wo > WoMax && so > .05) so *= .96;
+  const { xo } = ow(so), Wo = Math.max(Math.min(WoMax, narrow ? 84 : 100), Math.round(ow(so).Wo));
+  const xD0 = Wo + 8, xD1 = W - 2;
+  const maxB = Math.max(30, Math.min(160, xD1 - xD0 - leftW - 12 - rightW - 4));
+  const sz = Hz / (zB - zT);
+  const sx = Math.min(maxB / P.main, sz), hb = Math.max(12, P.main * sx / 2), cx = xD0 + leftW + hb;
+  const yz = z => yD0 + (z - zT) * sz;
+  // spread the labels so they never touch; a short leader goes to the line when a label had to move
+  const lh = fs * 1.08, xs = cx + hb + 12;
+  const below = P.blind && !bottomIn ? lh + 6 : 0;   // a bottom far below the zone is written under the detail
+  labs.forEach(l => { l.y = l.z > zB - 1e-9 && below ? yD1 + lh / 2 + 5 : Math.min(yD1, yz(l.z)); l.h = l.t.length * lh; l.c0 = l.y; });
+  labs.sort((a, b) => a.y - b.y);
+  for (let i = 0; i < labs.length; i++) { const lo = i ? labs[i - 1].c0 + labs[i - 1].h / 2 + 4 + labs[i].h / 2 : yD0 - 8; labs[i].c0 = Math.max(labs[i].c0, lo); }
+  for (let i = labs.length - 1; i >= 0; i--) { const hi = i < labs.length - 1 ? labs[i + 1].c0 - labs[i + 1].h / 2 - 4 - labs[i].h / 2 : yD1 + 8 + below - labs[i].h / 2; labs[i].c0 = Math.min(labs[i].c0, hi); }
+  const yo = z => yD1 - (zBot - z) * so;
+  const safeOut = Math.min(Math.max(C.M.safeZ || 10, 3), 15);
+  return { W, fs, k, narrow, bad, labs, stroke, xs, lh, xD0, xD1, yD0, yD1, Hz, sz, sx, hb, cx, zT, zB, bottomIn,
+    yc: yz(P.depth), yNear: yz(near), yFar: yz(far), yBot: P.blind && bottomIn ? yz(P.bottom) : null, ch: Math.max(4, P.cross * sz / 2),
+    Wo, so, xo, yo, hw, E, Lf, ds, nutD, nutH, zBot,
+    tip: { out: yo(-safeOut), far: yo(far), near: yo(near) }, tipD: { out: yD0 - 14, far: yz(far), near: yz(near) },
+    H: Math.round(yD1 + below + 10 + fs + 8) };
 }
 function cncSimSvg(C, g) {
-  const P = C.P, R = C.R, { s, y0, hb, ch, cx, yc, yb, yFar, yNear, yBot, X0, X1, W, fs } = g, hex = R.grit.hex;
-  const H = Math.round(yb + 50), both = P.shape === 'X', U = lenU();
-  const txt = (x, y, t, o = {}) => `<text x="${x}" y="${y}" font-size="${(o.k || 1) * fs}" text-anchor="${o.a || 'start'}" fill="var(${o.c || '--ink-2'})" font-family="Barlow,sans-serif"${o.w ? ` font-weight="${o.w}"` : ''}>${t}</text>`;
-  // part, bore, cross hole(s)
-  let part = `<rect x="${X0}" y="${y0}" width="${X1 - X0}" height="${yb - y0}" fill="var(--line)"/>`;
-  part += `<rect x="${cx - hb}" y="${y0}" width="${hb * 2}" height="${(P.blind ? yBot : yb) - y0}" fill="var(--surface)"/>`;
-  part += `<rect x="${cx + hb}" y="${yc - ch}" width="${X1 - cx - hb}" height="${ch * 2}" fill="var(--surface)"/>`;
-  if (both) part += `<rect x="${X0}" y="${yc - ch}" width="${cx - hb - X0}" height="${ch * 2}" fill="var(--surface)"/>`;
-  // burrs where the cross hole meets the bore
-  const b1 = (x, k) => `<path d="M${x} ${yc - ch}l${k * 7} 3 ${-k * 7} 3zM${x} ${yc + ch}l${k * 7} -3 ${-k * 7} -3z" fill="var(--bad)"/>`;
+  const P = C.P, R = C.R, { fs, k, W, xD0, xD1, yD0, yD1, cx, hb, yc, ch, yNear, yFar, yBot, so, xo, yo, hw, H } = g, hex = R.grit.hex;
+  const both = P.shape === 'X', U = lenU();
+  const txt = (x, y, t, o = {}) => `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-size="${((o.k || k) * fs).toFixed(2)}" text-anchor="${o.a || 'start'}" fill="var(${o.c || '--ink-2'})" font-family="Barlow,sans-serif"${o.w ? ` font-weight="${o.w}"` : ''}${o.halo ? ` paint-order="stroke" stroke="var(${o.halo})" stroke-width="4" stroke-linejoin="round"` : ''}>${t}</text>`;
+  const brk = (x0, x1, y) => { let zz = ''; for (let x = x0 - 4, i = 0; x <= x1 + 4; x += 8, i++) zz += `${i ? 'L' : 'M'}${x} ${(y + (i % 2 ? 3 : -3)).toFixed(1)}`;
+    return `<path d="${zz}" fill="none" stroke="var(--surface)" stroke-width="7"/><path d="${zz}" transform="translate(0 -4)" fill="none" stroke="var(--ink-3)" stroke-width="1"/><path d="${zz}" transform="translate(0 4)" fill="none" stroke="var(--ink-3)" stroke-width="1"/>`; };
+  /* ---------- left: to scale ---------- */
+  const y0 = yo(0), yPb = yo(g.zBot), bw = Math.max(3, P.main * so), cw = Math.max(2, P.cross * so), ycO = yo(P.depth);
+  let ov = `<rect x="${(xo - hw * so).toFixed(1)}" y="${y0.toFixed(1)}" width="${(2 * hw * so).toFixed(1)}" height="${(yPb - y0).toFixed(1)}" fill="var(--line)"/>`;
+  ov += `<rect x="${(xo - bw / 2).toFixed(1)}" y="${y0.toFixed(1)}" width="${bw.toFixed(1)}" height="${((P.blind ? yo(P.bottom) : yPb) - y0).toFixed(1)}" fill="var(--surface)"/>`;
+  ov += `<rect x="${(xo + bw / 2).toFixed(1)}" y="${(ycO - cw / 2).toFixed(1)}" width="${(hw * so - bw / 2).toFixed(1)}" height="${cw.toFixed(1)}" fill="var(--surface)"/>`;
+  if (both) ov += `<rect x="${(xo - hw * so).toFixed(1)}" y="${(ycO - cw / 2).toFixed(1)}" width="${(hw * so - bw / 2).toFixed(1)}" height="${cw.toFixed(1)}" fill="var(--surface)"/>`;
+  ov += `<line x1="22" x2="${(xo + hw * so + 4).toFixed(1)}" y1="${y0.toFixed(1)}" y2="${y0.toFixed(1)}" stroke="var(--ink)" stroke-width="1.3" class="dl"/>` + txt(20, y0 + 4.5, 'Z0', { a: 'end', w: 700, c: '--ink', k: 1 });
+  const zA = yo(g.zT), zAb = yo(g.zB), xa = xo - hw * so - 3;
+  ov += `<rect x="${xa.toFixed(1)}" y="${zA.toFixed(1)}" width="${(2 * hw * so + 6).toFixed(1)}" height="${(zAb - zA).toFixed(1)}" fill="none" stroke="var(--accent)" stroke-width="1.2" stroke-dasharray="3 2"/>`;
+  ov += txt(xa - 3, Math.max((zA + zAb) / 2 + 4.5, y0 + fs + 8), 'A', { a: 'end', w: 700, c: '--accent', k: 1 });
+  // the brush, its holder and the rotation arrow: tip at 0
+  const E = g.E * so, Lf = g.Lf * so, sh = Math.max(2, g.ds * so), fd = Math.max(2, R.dia * so), fw = Math.max(fd, bw - 1), nD = g.nutD * so, nH = g.nutH * so;
+  const oFib = (w0, w1) => `<path d="M${(-w0 / 2).toFixed(1)} ${(-Lf).toFixed(1)}L${(w0 / 2).toFixed(1)} ${(-Lf).toFixed(1)}L${(w1 / 2).toFixed(1)} 0L${(-w1 / 2).toFixed(1)} 0z" fill="${hex}"/>`;
+  const ny = -E - nH * .85, rx = nD / 2 + 4, ry = Math.max(3.5, nD * .12);   // high on the nut: clear of the part even when the holder comes close
+  const pt = a => `${(rx * Math.cos(a * Math.PI / 180)).toFixed(1)} ${(ny + ry * Math.sin(a * Math.PI / 180)).toFixed(1)}`;
+  // seen from the spindle M03 is clockwise, so from the front the near side of the brush moves to the left
+  const arc = kk => `<path d="M${pt(180)} A${rx} ${ry} 0 0 1 ${pt(0)}" fill="none" stroke="var(--ink-3)" stroke-width="1.2" stroke-dasharray="2 3"/>` +
+    `<path d="M${pt(kk > 0 ? 0 : 180)} A${rx} ${ry} 0 0 ${kk > 0 ? 1 : 0} ${pt(kk > 0 ? 150 : 30)}" fill="none" stroke="var(--accent)" stroke-width="2.4" marker-end="url(#cnB)"/>`;
+  const oBrush = `<g id="cnoBrush" style="transform:translate(${xo.toFixed(1)}px,${g.tip.far.toFixed(1)}px);transition:transform .9s ease-in-out">
+      <rect x="${(-nD * .75).toFixed(1)}" y="${(-E - nH - 400).toFixed(1)}" width="${(nD * 1.5).toFixed(1)}" height="400" fill="#8a939a"/>
+      <rect x="${(-nD / 2).toFixed(1)}" y="${(-E - nH).toFixed(1)}" width="${nD.toFixed(1)}" height="${nH.toFixed(1)}" rx="2" fill="#6b747c"/>
+      <rect x="${(-sh / 2).toFixed(1)}" y="${(-E).toFixed(1)}" width="${sh.toFixed(1)}" height="${(E - Lf + .5).toFixed(1)}" fill="#9aa2a9"/>
+      <g id="cnoN" style="transition:opacity .35s">${oFib(fd, fd)}</g><g id="cnoW" style="transition:opacity .35s;opacity:0">${oFib(fd, fw)}</g>
+      <g id="cnArr" style="transition:opacity .35s;opacity:0" aria-hidden="true"><g id="cnArrCW">${arc(1)}</g><g id="cnArrCCW" style="display:none">${arc(-1)}</g>
+        <text id="cnArrT" x="${(rx + 3).toFixed(1)}" y="${(ny + fs * .36).toFixed(1)}" font-size="${fs}" font-weight="700" fill="var(--accent)" font-family="Barlow,sans-serif" paint-order="stroke" stroke="var(--surface)" stroke-width="4" stroke-linejoin="round">CW</text></g>
+    </g>`;
+  /* ---------- right: detail A ---------- */
+  let part = `<rect x="${xD0}" y="${yD0}" width="${xD1 - xD0}" height="${(yD1 - yD0).toFixed(1)}" fill="var(--line)"/>`;
+  part += `<rect x="${(cx - hb).toFixed(1)}" y="${yD0}" width="${(hb * 2).toFixed(1)}" height="${((yBot ?? yD1) - yD0).toFixed(1)}" fill="var(--surface)"/>`;
+  part += `<rect x="${(cx + hb).toFixed(1)}" y="${(yc - ch).toFixed(1)}" width="${(xD1 - cx - hb).toFixed(1)}" height="${(ch * 2).toFixed(1)}" fill="var(--surface)"/>`;
+  if (both) part += `<rect x="${xD0}" y="${(yc - ch).toFixed(1)}" width="${(cx - hb - xD0).toFixed(1)}" height="${(ch * 2).toFixed(1)}" fill="var(--surface)"/>`;
+  if (g.zT > 0) part += brk(xD0, xD1, yD0);
+  part += brk(xD0, xD1, yD1);
+  const b1 = (x, kk) => `<path d="M${x.toFixed(1)} ${(yc - ch).toFixed(1)}l${kk * 7} 3 ${-kk * 7} 3zM${x.toFixed(1)} ${(yc + ch).toFixed(1)}l${kk * 7} -3 ${-kk * 7} -3z" fill="var(--bad)"/>`;
   const burrs = b1(cx + hb, -1) + (both ? b1(cx - hb, 1) : '');
-  const arrow = 'marker-start="url(#cnA)" marker-end="url(#cnA)"';
   let dim = '';
-  // Z0 and the depth of the cross hole (left of the bore)
-  dim += `<line x1="${X0 - 6}" x2="${cx - hb - 2}" y1="${y0}" y2="${y0}" stroke="var(--ink)" stroke-width="1.4"/>` + txt(X0 - 9, y0 + 5, 'Z0', { a: 'end', w: 700, c: '--ink' });
-  const xd = cx - hb - 16;
-  dim += `<line x1="${xd}" x2="${xd}" y1="${y0 + 2}" y2="${yc - 2}" stroke="var(--ink)" ${arrow}/><line x1="${xd - 5}" x2="${cx - hb}" y1="${yc}" y2="${yc}" stroke="var(--ink-3)" stroke-dasharray="2 3"/>`;
-  dim += txt(xd - 6, Math.max(y0 + fs + 4, Math.min((y0 + yc) / 2 + 4, yNear - 6)), lenOut(P.depth), { a: 'end', w: 700, c: '--ink' });
-  // the cross-hole diameter: outside the part on the right, where nothing else is drawn
-  const xc = X1 - 12;
-  dim += `<line x1="${xc}" x2="${xc}" y1="${yc - ch - 14}" y2="${yc - ch}" stroke="var(--ink)" marker-end="url(#cnA)"/><line x1="${xc}" x2="${xc}" y1="${yc + ch + 14}" y2="${yc + ch}" stroke="var(--ink)" marker-end="url(#cnA)"/>`;
-  dim += txt(X1 + 6, yc + fs * .35, `Ø${lenOut(P.cross)}`, { w: 700, c: '--ink' });
-  // main bore under the part
-  dim += `<line x1="${cx - hb + 2}" x2="${cx + hb - 2}" y1="${yb + 14}" y2="${yb + 14}" stroke="var(--ink)" ${arrow}/><line x1="${cx - hb}" x2="${cx - hb}" y1="${yb - 4}" y2="${yb + 20}" stroke="var(--ink-3)"/><line x1="${cx + hb}" x2="${cx + hb}" y1="${yb - 4}" y2="${yb + 20}" stroke="var(--ink-3)"/>`;
-  dim += txt(cx, yb + 18 + fs, `Ø${lenOut(P.main)} main bore${P.blind ? ', blind' : ''}`, { a: 'middle', w: 700, c: '--ink' });
-  if (P.blind) dim += txt(cx - hb - 6, yBot + fs + 2, `bottom ${lenOut(P.bottom)}`, { a: 'end', k: .9 });
-  // near and far points: right of the bore, the near label above its line and the far label below its line
-  dim += `<line x1="${cx - hb - 8}" x2="${cx + hb + 8}" y1="${yFar}" y2="${yFar}" stroke="var(--accent)" stroke-dasharray="4 3"/><line x1="${cx - hb - 8}" x2="${cx + hb + 8}" y1="${yNear}" y2="${yNear}" stroke="var(--accent)" stroke-dasharray="4 3"/>`;
-  const xs = cx + hb + 8;
-  dim += txt(xs, yNear - 5, `Z−${lenOut(C.near)} near`, { c: '--accent', w: 600, k: .92 }) + txt(xs, yFar + fs + 1, `Z−${lenOut(C.far)} far`, { c: '--accent', w: 600, k: .92 });
-  // the stroke, on the left of the bore, inside the depth dimension
-  const xk = xd - 22;
-  if (!both || yc - ch - yNear > 2 * fs) dim += `<line x1="${xk}" x2="${xk}" y1="${yNear + 1}" y2="${yFar - 1}" stroke="var(--accent)" stroke-width="1.6" marker-start="url(#cnB)" marker-end="url(#cnB)"/>`;
-  const ym = Math.max((yNear + yFar) / 2, (y0 + yc) / 2 + fs + 8);
-  if (!both) dim += txt(xk - 6, ym - fs * .2, 'stroke', { a: 'end', c: '--accent', w: 600, k: .92 }) + txt(xk - 6, ym + fs * 1.05, `${lenOut(P.cross + 2 * CNC_CLEAR)} ${U}`, { a: 'end', c: '--accent', w: 600, k: .92 });
-  // the brush: tip at 0, fibers above it, shank to the top
-  const fl = Math.min(Math.max((P.cross + 2 * CNC_CLEAR) * s, 26), 90), dn = Math.max(6, Math.min(R.dia * s, hb * 2 - 6)), dw = hb * 2 - 2, sh = Math.max(4, Math.min((CROSS[R.dia]?.ds || 6) * s, dn));
-  // fibers: straight and parallel (a rectangle) while the brush is stopped; flared out to the bore wall while it turns
-  const fib = (w, top) => { let o = ''; const n = Math.max(6, Math.round(w / 2.2)); for (let i = 0; i <= n; i++) { const x = -w / 2 + i * w / n; o += `<path d="M${(x * top).toFixed(1)} ${-fl} L${x.toFixed(1)} 0" stroke="${hex}" stroke-width="1.5"/>`; } return o; };
-  const brush = `<g id="cnBrush" style="transform:translateY(${g.safe}px);transition:transform .9s ease-in-out">
-      <rect x="${-sh / 2}" y="-420" width="${sh}" height="${420 - fl + 2}" fill="#9aa2a9"/>
-      <g id="cnN" style="transition:opacity .35s">${fib(dn, 1)}</g>
-      <g id="cnW" style="transition:opacity .35s;opacity:0"><g class="cnc-spin">${fib(dw, .35)}</g></g>
+  const hl = (y, c, dash = '4 3', w = 1) => `<line x1="${(cx - hb - 6).toFixed(1)}" x2="${(cx + hb + 6).toFixed(1)}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" stroke="var(${c})" stroke-width="${w}"${dash ? ` stroke-dasharray="${dash}"` : ''} class="dl"/>`;
+  dim += hl(yc, '--ink-3', '2 3');
+  if (yBot != null) dim += hl(yBot, g.bad ? '--bad' : '--ink-3', '', 1.6);
+  dim += hl(yFar, g.bad ? '--bad' : '--accent') + hl(yNear, '--accent');
+  // labels right of the bore (spread apart, with a leader when one had to move)
+  const behind = (y0b, y1b) => (y1b > yc - ch && y0b < yc + ch) ? '--surface' : (y1b < yD0 || y0b > yD1 ? '--surface' : '--line');
+  for (const l of g.labs) {
+    const top = l.c0 - l.h / 2;
+    l.t.forEach((t, i) => { const yb = top + (i + .78) * g.lh; dim += txt(g.xs, yb, t, { c: l.c, w: i ? 600 : 700, k: l.t.length > 1 && !i ? .95 : k, halo: behind(yb - fs * .75, yb + 2) }); });
+    if (Math.abs(l.c0 - l.y) > 2) dim += `<path d="M${(cx + hb + 6).toFixed(1)} ${l.y.toFixed(1)}L${(g.xs - 3).toFixed(1)} ${l.c0.toFixed(1)}" fill="none" stroke="var(${l.c})" stroke-width="1"/>`;
+  }
+  // the stroke: a bracket left of the bore, its length beside it
+  const xk = cx - hb - 12, ym = (yNear + yFar) / 2;
+  dim += `<line x1="${xk.toFixed(1)}" x2="${xk.toFixed(1)}" y1="${(yNear + 1).toFixed(1)}" y2="${(yFar - 1).toFixed(1)}" stroke="var(--accent)" stroke-width="1.6" class="dl" marker-start="url(#cnB)" marker-end="url(#cnB)"/>`;
+  dim += txt(xk - 5, ym - 3, g.stroke[0], { a: 'end', c: '--accent', w: 600, halo: both ? behind(ym - 3 - fs * .75, ym - 1) : '--line' }) + txt(xk - 5, ym + fs * .95, g.stroke[1], { a: 'end', c: '--accent', w: 700, halo: both ? behind(ym + fs * .2, ym + fs) : '--line' });
+  // the brush, zoomed: only its fibers show here (straight while stopped, flared to the bore wall while turning)
+  const fl = Math.min(Math.max((C.far - C.near) * g.sz * .8, 26), 110), dn = Math.max(6, Math.min(R.dia * g.sx, hb * 2 - 6)), dw = hb * 2 - 2, LfD = g.Lf * g.sz;
+  const fib = (w, w0) => { let o = ''; const n = Math.max(6, Math.round(w / 2.2)); for (let i = 0; i <= n; i++) { const x = -w / 2 + i * w / n, x0 = -w0 / 2 + i * w0 / n; o += `<path d="M${x0.toFixed(1)} ${(-LfD).toFixed(1)}L${x0.toFixed(1)} ${(-fl).toFixed(1)}L${x.toFixed(1)} 0" fill="none" stroke="${hex}" stroke-width="1.5"/>`; } return o; };
+  const sh2 = Math.max(4, Math.min(g.ds * g.sx, dn));
+  const brush = `<g id="cnBrush" style="transform:translateY(${g.tipD.far.toFixed(1)}px);transition:transform .9s ease-in-out">
+      <rect x="${(-sh2 / 2).toFixed(1)}" y="${(-LfD - 400).toFixed(1)}" width="${sh2.toFixed(1)}" height="402" fill="#9aa2a9"/>
+      <g id="cnN" style="transition:opacity .35s">${fib(dn, dn)}</g>
+      <g id="cnW" style="transition:opacity .35s;opacity:0"><g class="cnc-spin">${fib(dw, dn)}</g></g>
     </g>`;
-  // direction of rotation, under the brush tip (moves with the brush; shown only while it turns).
-  // Seen from the spindle M03 is clockwise, so from the front the near side of the brush moves to the left.
-  const rx = Math.max(10, hb - 3), ry = g.compact ? 6 : 5, ty = ry + 7;
-  // the back half dashed; the front half solid, ending short of the side so the arrowhead points along it
-  const pt = a => `${(rx * Math.cos(a * Math.PI / 180)).toFixed(1)} ${(ty + ry * Math.sin(a * Math.PI / 180)).toFixed(1)}`;
-  const arc = (k) => `<path d="M${pt(180)} A${rx} ${ry} 0 0 1 ${pt(0)}" fill="none" stroke="var(--ink-3)" stroke-width="1.2" stroke-dasharray="2 3"/>` +
-    `<path d="M${pt(k > 0 ? 0 : 180)} A${rx} ${ry} 0 0 ${k > 0 ? 1 : 0} ${pt(k > 0 ? 148 : 32)}" fill="none" stroke="var(--accent)" stroke-width="2.2" marker-end="url(#cnB)"/>`;
-  const rotA = `<g id="cnArr" style="transform:translateY(${g.safe}px);transition:transform .9s ease-in-out,opacity .35s;opacity:0" aria-hidden="true">
-      <g id="cnArrCW">${arc(1)}</g><g id="cnArrCCW" style="display:none">${arc(-1)}</g>
-      <text id="cnArrT" x="0" y="${ty + ry + fs + 1}" font-size="${fs}" font-weight="700" text-anchor="middle" fill="var(--accent)" font-family="Barlow,sans-serif" paint-order="stroke" stroke="var(--surface)" stroke-width="3">CW</text>
-    </g>`;
-  const bw = g.compact ? 150 : 128;
-  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="The cross-hole cycle with your sizes">
-    <defs><marker id="cnA" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="var(--ink)"/></marker>
-    <marker id="cnB" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="var(--accent)"/></marker>
-    <clipPath id="cnClip"><rect x="${-cx}" y="0" width="${W}" height="${(P.blind ? yBot : yb + 30)}"/></clipPath></defs>
+  const zoom = Math.max(1, Math.round(g.sz / so));
+  const bwB = g.narrow ? 116 : 128;
+  return `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="The cross-hole cycle with your sizes: the part and brush to scale, and the stroke zone zoomed">
+    <defs><marker id="cnB" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="var(--accent)"/></marker>
+    <clipPath id="cnClipD"><rect x="${xD0}" y="${yD0}" width="${xD1 - xD0}" height="${yD1 - yD0}"/></clipPath></defs>
+    ${ov}
+    ${oBrush}
     ${part}
     <g id="cnBurr" style="transition:opacity .6s">${burrs}</g>
+    <g clip-path="url(#cnClipD)"><g transform="translate(${cx.toFixed(1)} 0)">${brush}</g></g>
     ${dim}
-    <g transform="translate(${cx} 0)" clip-path="url(#cnClip)">${brush}</g>
-    <g transform="translate(${cx} 0)">${rotA}</g>
-    <g id="cnRot" transform="translate(${W - 10} 24)"><rect x="${-bw}" y="-16" width="${bw}" height="30" rx="15" fill="var(--surface-2)" stroke="var(--line)"/><circle id="cnDot" cx="${-bw + 16}" cy="-1" r="5" fill="var(--ink-3)"/><text id="cnRotT" x="${-bw + 28}" y="4" font-size="${g.compact ? 15 : 13}" font-weight="700" fill="var(--ink)" font-family="Barlow,sans-serif">STOPPED</text></g>
+    ${txt(xo, H - 8, 'To scale', { a: 'middle', c: '--ink-3', w: 600, k: .9 })}${txt((xD0 + xD1) / 2, H - 8, `Detail A · ${zoom}× larger`, { a: 'middle', c: '--ink-3', w: 600, k: .9 })}
+    <g id="cnRot" transform="translate(${W - 8} 24)"><rect x="${-bwB}" y="-16" width="${bwB}" height="30" rx="15" fill="var(--surface-2)" stroke="var(--line)"/><circle id="cnDot" cx="${-bwB + 15}" cy="-1" r="5" fill="var(--ink-3)"/><text id="cnRotT" x="${-bwB + 26}" y="4" font-size="${fs}" font-weight="700" fill="var(--ink)" font-family="Barlow,sans-serif">STOPPED</text></g>
   </svg>`;
 }
+/* the width the drawing will be shown at: measured once it is on the page, a guess before that */
+const cncSimWidth = () => { const b = typeof document !== 'undefined' && document.getElementById('cncSim'); return (b && b.clientWidth) || APP.cncSimW || (typeof innerWidth === 'number' && innerWidth < 560 ? innerWidth - 64 : 470); };
 function cncSimBlock(C) {
   const F = cncSimFrames(C);
-  const geo = cncSimGeo(C, typeof innerWidth === 'number' && innerWidth < 560);
-  APP.cncSimC = { F, geo, rpm: C.rpm };
+  const geo = cncSimGeo(C, APP.cncSimW || cncSimWidth());
+  APP.cncSimC = { F, geo, rpm: C.rpm, C, k: 1 };
   return `<div class="cnc-sim" id="cncSim">
     <div class="cnc-sim-svg">${cncSimSvg(C, geo)}</div>
+    <div class="cnc-sim-note"><b>Left, to scale:</b> your part and the Ø${C.R.dia} mm brush, ${lenOut(geo.Lf)} ${lenU()} of fibers and ${lenOut(C.L)} ${lenU()} overall, ${lenOut(CNC_GRIP)} ${lenU()} of it in the collet. <b>Right:</b> the stroke zone, zoomed.</div>
     <div class="cnc-sim-bar"><button type="button" class="btn small" id="cncSimPlay">${I.play} Play the cycle</button><div class="cnc-sim-cap" id="cncSimCap" aria-live="polite">${esc(F[1].cap)}</div></div>
     <div class="cnc-sim-prog" aria-hidden="true"><i id="cncSimBar" style="width:0"></i></div>
   </div>`;
 }
+/* redraw for the width it really has (first show, or the window changed size) */
+function cncSimFit() {
+  const S = APP.cncSimC, box = $('#cncSim'); if (!S || !box) return;
+  const w = box.clientWidth; if (!w) return;
+  APP.cncSimW = w;
+  if (Math.abs(w - S.geo.W) < 4) return;
+  S.geo = cncSimGeo(S.C, w);
+  $('.cnc-sim-svg', box).innerHTML = cncSimSvg(S.C, S.geo);
+  const svg = $('#cncSim svg'); svg.querySelectorAll('#cnBrush,#cnoBrush').forEach(el => { el.style.transition = 'none'; });
+  cncSimApply(S.k ?? 1);
+  requestAnimationFrame(() => svg.querySelectorAll('#cnBrush,#cnoBrush').forEach(el => { el.style.transition = ''; }));
+}
 function cncSimApply(k) {
   const S = APP.cncSimC, svg = $('#cncSim svg'); if (!S || !svg) return;
-  const f = S.F[k], g = S.geo;
-  const y = f.z === 'out' ? g.safe : f.z === 'far' ? g.yFar : g.yNear;
-  $('#cnBrush', svg).style.transform = `translateY(${y}px)`;
-  $('#cnN', svg).style.opacity = f.wide ? 0 : 1; $('#cnW', svg).style.opacity = f.wide ? 1 : 0;
+  const f = S.F[k], g = S.geo; S.k = k;
+  $('#cnBrush', svg).style.transform = `translateY(${g.tipD[f.z].toFixed(1)}px)`;
+  $('#cnoBrush', svg).style.transform = `translate(${g.xo.toFixed(1)}px,${g.tip[f.z].toFixed(1)}px)`;
+  for (const [n, w] of [['#cnN', '#cnW'], ['#cnoN', '#cnoW']]) { $(n, svg).style.opacity = f.wide ? 0 : 1; $(w, svg).style.opacity = f.wide ? 1 : 0; }
   const ar = $('#cnArr', svg);
-  if (ar) {
-    ar.style.transform = `translateY(${y}px)`; ar.style.opacity = f.rot ? 1 : 0;
-    if (f.rot) { $('#cnArrCW', svg).style.display = f.rot === 'CW' ? '' : 'none'; $('#cnArrCCW', svg).style.display = f.rot === 'CCW' ? '' : 'none'; $('#cnArrT', svg).textContent = f.rot; }
-  }
+  ar.style.opacity = f.rot ? 1 : 0;
+  if (f.rot) { $('#cnArrCW', svg).style.display = f.rot === 'CW' ? '' : 'none'; $('#cnArrCCW', svg).style.display = f.rot === 'CCW' ? '' : 'none'; $('#cnArrT', svg).textContent = f.rot; }
   const sp = $('#cnW .cnc-spin', svg); if (sp) { sp.classList.toggle('on', !!f.rot); sp.classList.toggle('ccw', f.rot === 'CCW'); }
   $('#cnBurr', svg).style.opacity = f.burr;
   $('#cnRotT', svg).textContent = f.rot ? `${f.rot} ${fmtN(S.rpm)}` : 'STOPPED';
@@ -4242,6 +4338,7 @@ function cncSimToggle() {
 }
 function cncSimInit() {
   if (!$('#cncSim')) return;
+  cncSimFit();
   cncSimApply(1);   // at rest: inserted to the far point, so every size is on the drawing
   const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (!APP.cncSimAuto && !reduce) { APP.cncSimAuto = true; cncSimToggle(); }
@@ -4304,11 +4401,13 @@ function cncBody(R, st, tab) {
     </div>
     <div class="cnc-out">
       <div class="cnc-step"><span class="cnc-n">5</span><b>Program</b>${ready ? `<span class="tiny num">${esc(cncFileName(C))} · ${esc(CNC_CTRL[M.ctrl].name)}</span>` : ''}</div>
-      ${ready ? `<div class="cnc-sum"><span>${fmtN(C.rpm)} RPM</span><span>F${feedOut(C.feed)} ${feedU()}</span><span>Stroke ${lenOut(P.cross + 2 * CNC_CLEAR)} ${lenU()}</span><span>Tip Z${C.far > 0 ? '−' : ''}${lenOut(Math.abs(C.far))} ↔ Z${C.near > 0 ? '−' : '+'}${lenOut(Math.abs(C.near))}</span><span>${P.strokes}× CW, ${P.strokes}× CCW</span></div>` : ''}
+      ${ready ? `<div class="cnc-sum"><span>${fmtN(C.rpm)} RPM</span><span>F${feedOut(C.feed)} ${feedU()}</span><span>Stroke ${lenOut(C.far - C.near)} ${lenU()}</span><span>Tip Z${C.far > 0 ? '−' : ''}${lenOut(Math.abs(C.far))} ↔ Z${C.near > 0 ? '−' : '+'}${lenOut(Math.abs(C.near))}</span><span>${P.strokes}× CW, ${P.strokes}× CCW</span></div>` : ''}
       ${ready ? cncSimBlock(C) : ''}
+      ${ready && C.short && !C.errs.length ? `<div class="callout note">${I.info}<div><b>Cross hole near the bottom</b>The bore bottom is only ${lenOut(P.bottom - P.depth - P.cross / 2)} ${lenU()} below the cross hole, so the stroke ends 1 mm above the bottom (Z−${lenOut(C.far)}), ${lenOut(C.far - P.depth - P.cross / 2)} ${lenU()} past the cross hole instead of NOGA's usual 5 mm. This is NOGA's practice for a cross hole at the end of a blind bore. Check the bottom depth on the part.</div></div>` : ''}
       ${C.errs.map(e => `<div class="callout warn">${I.warn}<div><b>Fix before running</b>${esc(e)} The program stops with an alarm.</div></div>`).join('')}
       ${ready ? `<pre class="cnc-code" id="cncCode" tabindex="0" aria-label="CNC program">${esc(cncProgram(C))}</pre>
-      <div class="row" style="margin-top:10px"><button class="btn primary small" id="cncCopy"${C.errs.length ? ' disabled' : ''}>${I.copy} Copy program</button><button class="btn small" id="cncSave"${C.errs.length ? ' disabled' : ''}>Download ${esc(cncFileName(C))}</button><button class="btn small" id="cncLink"${C.errs.length ? ' disabled' : ''} title="A link that opens this program, with the same part, speed, feed and controller">${I.link} Send link</button></div>`
+      <div class="row" style="margin-top:10px"><button class="btn primary small" id="cncCopy"${C.errs.length ? ' disabled' : ''}>${I.copy} Copy program</button><button class="btn small" id="cncSave"${C.errs.length ? ' disabled' : ''}>Download ${esc(cncFileName(C))}</button><button class="btn small" id="cncLink" title="A link that opens this program, with the same part, speed, feed and controller">${I.link} Send link</button></div>
+      ${C.errs.length ? `<p class="hint" style="margin:6px 0 0">Copy and Download open once the red note is fixed. Send link works now, for example to ask NOGA about this part.</p>` : ''}`
         : `<div class="cnc-empty">${I.info}<div>Enter ${C.need.map(k => missing[k]).join(', ').replace(/, ([^,]*)$/, ' and $1')} to build the program.</div></div>`}
       <ul class="cnc-safe">
         <li>Measure the tool length at the brush tip.</li>
@@ -4318,13 +4417,41 @@ function cncBody(R, st, tab) {
     </div>
   </div>`;
 }
-function cncRefresh(focusId) {
+/* Redraw the panel without disturbing the field the customer is typing in: the new markup is merged into
+   the page node by node (same ids stay the same elements), the focused field keeps its text and caret,
+   and the drawing is redrawn whole. Fields that are not focused show the value as it was understood. */
+function cncMorph(box, html) {
+  const act = document.activeElement, t = document.createElement('div'); t.innerHTML = html;
+  const sync = (x, y) => {
+    if (x.nodeType !== 1) { if (x.nodeValue !== y.nodeValue) x.nodeValue = y.nodeValue; return; }
+    if (x.namespaceURI === 'http://www.w3.org/2000/svg') { if (x.outerHTML !== y.outerHTML) x.replaceWith(y); return; }   // icons stay (a tap on one still lands)
+    for (const n of [...x.attributes]) if (!y.hasAttribute(n.name)) x.removeAttribute(n.name);
+    for (const n of [...y.attributes]) if (x.getAttribute(n.name) !== n.value && !(x === act && n.name === 'value')) x.setAttribute(n.name, n.value);
+    if (x.tagName === 'INPUT' || x.tagName === 'TEXTAREA') { const v = y.getAttribute('value') ?? ''; if (x !== act && x.value !== v) x.value = v; return; }
+    kids(x, y);
+  };
+  const kids = (x, y) => {
+    const sel = x.tagName === 'SELECT' ? y.value : null;
+    const want = [...y.childNodes], ids = new Set(want.filter(n => n.id).map(n => n.id));
+    want.forEach((n, i) => {
+      const cur = x.childNodes[i] || null;
+      const old = n.id ? [...x.childNodes].slice(i).find(o => o.id === n.id)
+        : cur && cur.nodeType === n.nodeType && cur.nodeName === n.nodeName && !(cur.id && ids.has(cur.id)) ? cur : null;
+      if (old) { if (old !== cur) x.insertBefore(old, cur); sync(old, n); } else x.insertBefore(n, cur);
+    });
+    while (x.childNodes.length > want.length) x.lastChild.remove();
+    if (sel != null && x !== act && x.value !== sel) x.value = sel;
+  };
+  const had = act && box.contains(act) ? { id: act.id, v: act.value } : null;
+  kids(box, t);   // the box itself keeps its own id and attributes
+  // never expected, but if the focused field was rebuilt, give the focus back with what was typed
+  if (had && had.id && !act.isConnected) { const n = document.getElementById(had.id); if (n) { n.value = had.v; n.focus(); } }
+}
+function cncRefresh() {
   const tab = APP.view === 'cnc', b = tab ? $('#cncTab') : $('#cncBody'); if (!b || (!tab && !APP.rec)) return;
-  const el = focusId && $('#' + focusId), pos = el && el.selectionStart;
   cncSimStop();
-  b.innerHTML = tab ? cncTabInner() : cncBody(APP.rec, APP.ws);
+  cncMorph(b, tab ? cncTabInner() : cncBody(APP.rec, APP.ws));
   cncSimInit();
-  if (focusId) { const n = $('#' + focusId); if (n) { n.focus(); try { if (pos != null) n.setSelectionRange(pos, pos); } catch (e) { } } }
 }
 /* ---------- the CNC program tab (#/cnc) ----------
    The same program on its own page: material, main bore and spindle limit pick the
@@ -4500,6 +4627,8 @@ function cncFromLink(tok) {
 }
 
 if (typeof document !== 'undefined') {
+let cncFitT = null;
+addEventListener('resize', () => { clearTimeout(cncFitT); cncFitT = setTimeout(cncSimFit, 180); });
 document.addEventListener('click', e => {
   const t = e.target.closest('[data-cncctrl],[data-cncseg],[data-cnciso],[data-cncgrit],[data-cncstroke],#cncSimPlay,#cncCopy,#cncSave,#cncLink,#cncRecBack,#cncFull'); if (!t) return;
   if (t.id === 'cncSimPlay') { cncSimToggle(); return; }
@@ -4518,16 +4647,17 @@ document.addEventListener('click', e => {
     cncRefresh(); return;
   }
   if (!cncFits(T.R, st)) return;
-  const C = cncContext(T.R, st); if (C.need.length || C.errs.length) return;
-  const code = cncProgram(C);
-  if (t.id === 'cncCopy') { copyText(code, t, `${I.copy} Copy program`); return; }
-  if (t.id === 'cncLink') {
+  const C = cncContext(T.R, st); if (C.need.length) return;
+  if (t.id === 'cncLink') {   // also while the page shows an error: the link is how the customer asks about the part
     const url = SHARE.link(cncToken(st)); if (!url) return;
     const label = `${I.link} Send link`, title = `UFIBER CNC program · ${CNC_CTRL[C.M.ctrl]?.name || C.M.ctrl} · ${T.R.sku}`;
     if (navigator.share && matchMedia('(pointer:coarse)').matches) navigator.share({ title, text: title, url }).catch(e => { if (!e || e.name !== 'AbortError') copyText(url, t, label); });
     else copyText(url, t, label);
     return;
   }
+  if (C.errs.length) return;
+  const code = cncProgram(C);
+  if (t.id === 'cncCopy') { copyText(code, t, `${I.copy} Copy program`); return; }
   if (t.id === 'cncSave') {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([code.replace(/\n/g, '\r\n') + '\r\n'], { type: 'text/plain' }));
@@ -4537,33 +4667,39 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('change', e => {
   if (e.target.id !== 'cncRow' || APP.view !== 'cnc' || !APP.cnc) return;
-  cncTabMat(APP.cnc.st, +e.target.value); cncRefresh('cncRow');
+  cncTabMat(APP.cnc.st, +e.target.value); cncRefresh();
 });
 if (!/[?&]print\b/.test(location.search)) setTimeout(() => { try { cncNews(); } catch (e) { } }, 1500);
 document.addEventListener('toggle', e => { if (e.target.id === 'cncMach') APP.cncMachOpen = e.target.open; }, true);
 let cncT;
+/* a value the customer typed, into the job (sizes in the page's units, kept in mm) */
+function cncTake(st, id, v) {
+  const c = st.cnc || (st.cnc = {}), tab = APP.view === 'cnc';
+  if (id === 'cncDepth') { c.depth = lenIn(v); if (tab) st.dims.depth = c.depth; }
+  if (id === 'cncCross') { c.cross = lenIn(v); if (tab) st.dims.cross = c.cross; }
+  if (id === 'cncMain') { c.main = lenIn(v); if (tab) { st.dims.main = c.main; st.override = {}; } }
+  if (id === 'cncStrokes') { const n = Math.round(parseFloat(v)); if (!(n >= 1)) return false; c.strokes = Math.min(9, n); }
+  if (id === 'cncMaxRpm') st.machine.maxRpm = Math.round(parseFloat(v)) || null;
+  if (id === 'cncBottom') c.bottom = lenIn(v);
+  if (id === 'cncRpm') c.rpm = Math.round(parseFloat(v)) || null;
+  if (id === 'cncFeed') c.feed = (parseFloat(v) || 0) * (isIn() ? 25.4 : 1) || null;
+  if (id === 'cncCool') cncSetMach('cool', v.trim().toUpperCase());
+  if (id === 'cncProg') cncSetMach('prog', v.replace(/\D/g, '').slice(0, 5));
+  if (id === 'cncDwell') cncSetMach('dwell', Math.max(0.5, parseFloat(v) || CNC_DEF.dwell));
+  if (id === 'cncSafe') cncSetMach('safeZ', lenIn(v) || CNC_DEF.safeZ);
+  if (id === 'cncEntry') cncSetMach('entry', (parseFloat(v) || 0) * (isIn() ? 25.4 : 1) || CNC_DEF.entry);
+  return true;
+}
+const cncJob = () => (APP.view === 'cnc' ? APP.cnc && APP.cnc.st : APP.ws);
 document.addEventListener('input', e => {
-  const id = e.target.dataset?.cnc; if (!id) return;
-  const st = cncTarget().st; if (!st) return;
-  clearTimeout(cncT);
-  cncT = setTimeout(() => {
-    const v = e.target.value, c = st.cnc || (st.cnc = {}), tab = APP.view === 'cnc';
-    if (id === 'cncDepth') { c.depth = lenIn(v); if (tab) st.dims.depth = c.depth; }
-    if (id === 'cncCross') { c.cross = lenIn(v); if (tab) st.dims.cross = c.cross; }
-    if (id === 'cncMain') { c.main = lenIn(v); if (tab) { st.dims.main = c.main; st.override = {}; } }
-    if (id === 'cncStrokes') { const n = Math.round(parseFloat(v)); if (!(n >= 1)) return; c.strokes = Math.min(9, n); }
-    if (id === 'cncMaxRpm') st.machine.maxRpm = Math.round(parseFloat(v)) || null;
-    if (id === 'cncBottom') c.bottom = lenIn(v);
-    if (id === 'cncRpm') c.rpm = Math.round(parseFloat(v)) || null;
-    if (id === 'cncFeed') c.feed = (parseFloat(v) || 0) * (isIn() ? 25.4 : 1) || null;
-    if (id === 'cncCool') cncSetMach('cool', v.trim().toUpperCase());
-    if (id === 'cncProg') cncSetMach('prog', v.replace(/\D/g, '').slice(0, 5));
-    if (id === 'cncDwell') cncSetMach('dwell', Math.max(0.5, parseFloat(v) || CNC_DEF.dwell));
-    if (id === 'cncSafe') cncSetMach('safeZ', lenIn(v) || CNC_DEF.safeZ);
-    if (id === 'cncEntry') cncSetMach('entry', (parseFloat(v) || 0) * (isIn() ? 25.4 : 1) || CNC_DEF.entry);
-    cncRefresh(e.target.id);
-  }, 400);
+  const t = e.target, id = t.dataset?.cnc; if (!id) return;
+  const st = cncJob(); if (!st) return;
+  if (t.validity && t.validity.badInput) return;   // half typed: wait for the rest
+  cncTake(st, id, t.value);                       // at once, so moving on to the next field loses nothing
+  clearTimeout(cncT); cncT = setTimeout(cncRefresh, 350);
 });
+// leaving a field (or Enter): redraw now, and the field shows the value as it was understood
+document.addEventListener('change', e => { if (!e.target.dataset?.cnc) return; clearTimeout(cncT); cncRefresh(); });
 }
 /* Usage data.
    Two separate paths, deliberately different:

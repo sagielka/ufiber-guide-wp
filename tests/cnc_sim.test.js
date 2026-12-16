@@ -51,7 +51,12 @@ function run(code, ctrl) {
     if (l === 'END1') { i = whileStack.pop(); continue; }
     if ((m = l.match(/^WHILE (.+)$/))) { if (ev(m[1])) { whileStack.push(i); i++; } else i = findEnd(i, /^WHILE/, /^ENDWHILE$/) + 1; continue; }
     if (l === 'ENDWHILE') { i = whileStack.pop(); continue; }
-    if ((m = l.match(/^IF (.+)$/)) && sin) { if (ev(m[1])) { const msg = lines[i + 1].match(/MSG\("(.+)"\)/); T.alarm = msg ? msg[1] : 'ALARM'; break; } i = findEnd(i, /^IF /, /^ENDIF$/) + 1; continue; }
+    if ((m = l.match(/^IF (.+)$/)) && sin) {
+      if (!ev(m[1])) { i = findEnd(i, /^IF /, /^ENDIF$/) + 1; continue; }
+      const msg = lines[i + 1].match(/MSG\("(.+)"\)/); if (msg) { T.alarm = msg[1]; break; }
+      i++; continue;   // an IF block that sets a value: run its lines
+    }
+    if (l === 'ENDIF' && sin) { i++; continue; }
     if (/^M0?0\b/.test(l) && !sin) { const rl = raw.find(x => x.startsWith(lines[i].split(' ')[0]) && /M00/.test(x)); T.alarm = (rl || '').replace(/.*\(([^)]*)\).*/, '$1'); break; }
     if ((m = l.match(/^(#|R|VC)(\d+) = (.+)$/))) { v[+m[2]] = ev(m[3]); i++; continue; }
     if (/^(M99|RET|RTS|M02|M30)$/.test(l)) { T.end = l; break; }
@@ -74,7 +79,7 @@ function run(code, ctrl) {
   return T;
 }
 
-const fails = []; let runs = 0, alarmsOk = 0, valid = 0, boundary = 0;
+const fails = []; let runs = 0, alarmsOk = 0, valid = 0, boundary = 0, shortRuns = 0;
 const fail = (msg, info) => { if (fails.length < 40) fails.push(msg + ' ' + JSON.stringify(info)); };
 for (let n = 0; n < +(process.env.N || 700); n++) {
   const st = E.newState(); st.task = 'crosshole'; st.feature = 'cross';
@@ -83,7 +88,8 @@ for (let n = 0; n < +(process.env.N || 700); n++) {
   const cross = rnd() < .1 ? r1(main * .7, main * 1.1) : r1(0.8, main * .75);
   const depth = rnd() < .08 ? r1(0.5, cross / 2 + 5) : r1(cross / 2 + 6, 110);
   const blind = rnd() < .35, shape = rnd() < .4 ? 'X' : 'T';
-  const bottom = blind ? (rnd() < .2 ? +(depth + cross / 2 + 5 + r1(-2, 1.2)).toFixed(2) : +(depth + cross / 2 + r1(7, 40)).toFixed(1)) : null;
+  // a third of the blind bores have the bottom close to the cross hole: a shortened stroke, or too close (alarm)
+  const bottom = blind ? (rnd() < .33 ? +(depth + cross / 2 + r1(-1.5, 7)).toFixed(2) : +(depth + cross / 2 + r1(7, 40)).toFixed(1)) : null;
   st.cnc = { depth, cross, main, blind, bottom, shape, strokes: 1 + Math.floor(rnd() * 5) };
   if (rnd() < .12) st.cnc.rpm = pick([16000, 21000, 9000]);
   if (rnd() < .1) st.machine.maxRpm = pick([6000, 8000, 12000]);
@@ -100,7 +106,7 @@ for (let n = 0; n < +(process.env.N || 700); n++) {
     if (T.alarm && !pageErr) { fail('program alarms but the page said OK', { ctrl, units, alarm: T.alarm, P: C.P, rpm: C.rpm }); continue; }
     if (pageErr && !T.alarm) {
       // allowed only at an exact boundary (the page blocks copy and download there anyway)
-      const P = C.P, gaps = [P.blind ? (P.bottom - 1) - C.far : 1, (C.L - 30) - C.far, C.near, P.main - P.cross, P.shape === 'X' ? 0.7 * P.main - P.cross : 1, C.max - C.rpm];
+      const P = C.P, gaps = [P.blind ? (P.bottom - 1) - (P.depth + P.cross / 2) : 1, (C.L - 30) - C.far, C.near, P.main - P.cross, P.shape === 'X' ? 0.7 * P.main - P.cross : 1, C.max - C.rpm];
       if (!gaps.some(g => Math.abs(g) < 0.01)) fail('page error with no program alarm', { ctrl, units, errs: C.errs, P }); else boundary++;
       continue;
     }
@@ -125,9 +131,12 @@ for (let n = 0; n < +(process.env.N || 700); n++) {
     // strokes: pull-back moves per direction
     const cw = T.moves.filter(mv => mv.spin === 1 && mv.to > mv.from).length, ccw = T.moves.filter(mv => mv.spin === -1 && mv.to > mv.from).length;
     if (cw !== C.P.strokes || ccw !== C.P.strokes) fail('stroke count', { ctrl, cw, ccw, want: C.P.strokes });
-    // the stroke really crosses the whole intersection: 5 mm past each side
+    // the stroke really crosses the whole intersection: 5 mm past each side, or (a blind bore with the
+    // bottom close) past the far edge and ending 1 mm above the bottom
     const crossTop = -(C.P.depth - C.P.cross / 2) * k, crossBot = -(C.P.depth + C.P.cross / 2) * k;
-    if (!(near - crossTop >= 5 * k - tol && crossBot - far >= 5 * k - tol)) fail('clearance', { ctrl, near, far, crossTop, crossBot });
+    if (!(near - crossTop >= 5 * k - tol)) fail('clearance near', { ctrl, near, crossTop });
+    if (C.short) { shortRuns++; if (!(crossBot - far >= -tol && Math.abs(far - -(C.P.bottom - 1) * k) <= tol && crossBot - far < 5 * k)) fail('short stroke', { ctrl, units, far, crossBot, bottom: C.P.bottom }); }
+    else if (!(crossBot - far >= 5 * k - tol)) fail('clearance far', { ctrl, far, crossBot });
     // withdraw stopped: every move upward past near happens with spindle off
     for (const mv of T.moves) if (mv.to > near + tol && mv.spin) fail('withdraw spinning', { ctrl, mv });
     if (T.z < 0) fail('ends inside the part', { ctrl, z: T.z });
@@ -180,7 +189,8 @@ for (const bad of ['', 'c1', 'c2_M8', 'c1_M8<script>', 'c1_Mabc_C-1_D1e9_Kz_Q-3c
 E.APP.cncLinkMach = null;
 console.log({ links });
 if (!links) fail('no link round trips ran', {});
-console.log({ runs, valid, alarmsOk, boundary, fails: fails.length }); fails.forEach(f => console.log('FAIL ' + f));
+console.log({ runs, valid, alarmsOk, boundary, shortRuns, fails: fails.length });
+if (!shortRuns) fail('no shortened blind-bore strokes ran', {}); fails.forEach(f => console.log('FAIL ' + f));
 // every safety alarm must be reachable in every controller (6 checks; SINUMERIK and OKUMA report them by text)
 const AKk = Object.keys(globalThis.AK || {});
 const perCtrl = c => AKk.filter(k => k.startsWith(c + ':')).length;
