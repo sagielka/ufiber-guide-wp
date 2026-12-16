@@ -1,24 +1,49 @@
 # Changelog
 
 ## 1.9.3 – 2026-12-16
-- CNC cycle drawing, clearer labels:
+- CNC cycle drawing, redrawn in two views:
+  - Left, to scale: the part, the brush and the holder in true proportion.
+    It shows the fibers, the shank and the collet nut (30 mm of the shank in
+    the collet), using the catalogue fiber length and overall length. A line
+    under the drawing gives the sizes (e.g. Ø1.5 mm brush, 50 mm of fibers,
+    120 mm overall).
+  - The CW / CCW arrow now curves around the collet nut, above the part,
+    where it hides nothing. It used to sit under the brush tip, over the
+    labels.
+  - Right, "Detail A": the stroke zone zoomed (the factor is written under
+    it). Every Z is written at its own line: Z0 face, near, the cross hole
+    (Ø and center), far and the blind bottom. Labels never touch; one that
+    has to move gets a short leader.
   - The drawing is made for the width it is shown at, so its text is real
-    13 px on every screen. It used to shrink to about 10 px in a narrow
-    column. It redraws when the window changes size.
-  - The working zone (just above the near point to just below the far point)
-    always gets most of the height. A deep hole is drawn broken, with break
-    lines; the numbers still carry the real sizes. In a 0.156 in bore with
-    the cross hole 2.7 in deep, the stroke zone is about 200 px tall instead
-    of about 40 px.
-  - The blind-bore bottom is written under the part ("bottom at … from
-    Z0"), so it no longer collides with the stroke label.
-  - When the near point is right under Z0, the near label goes below its
-    line and the depth label goes beside the stroke bracket.
-  - Labels have a halo in the colour behind them.
-- New browser test: across 12 hard parts (deep, tiny, big, blind, both
-  sides), mm and inch, wide and phone widths, and every frame of the cycle,
-  no label covers another label or a dimension line, and none leaves the
-  drawing.
+    13 px on every screen, and it redraws when the window changes size. Label
+    widths are measured in the font the page really has, also when the web
+    font cannot load.
+- CNC fields: typing is never undone. The panel used to rebuild 0.4 s after
+  each keystroke. After "2." it reset the field to "2" with the caret in
+  front, so 2.64 became 642. A value typed just before moving to the next
+  field was lost too. Now the value is taken at once. The panel is updated
+  around the field being typed in, never through it, and a field shows its
+  value as understood once you leave it.
+- Send link stays available when the page shows an error, so the customer can
+  send the part to NOGA. Copy and Download stay locked until the error is
+  fixed, and a note under the buttons says so. A tap right after typing now
+  always lands (buttons are no longer rebuilt under the finger).
+- Cross hole near the bottom of a blind bore (NOGA's practice from field
+  trial FT24): when the bottom is less than 5 mm past the cross hole, the
+  stroke ends 1 mm above the bottom instead of 5 mm past the hole, and the
+  page says so. Before, such parts were blocked. It is refused only when the
+  tip cannot pass the far edge of the cross hole and stop 1 mm above the
+  bottom. All four controllers compute the same thing (alarm 3 is now "BORE
+  BOTTOM TOO CLOSE TO THE CROSS HOLE").
+- Tests:
+  - The simulator now also runs shortened blind-bore strokes, and checks they
+    pass the cross hole and stop 1 mm above the bottom.
+  - New browser tests: typing with a pause after the dot; typing fast across
+    fields and then Send link; the shortened stroke; Send link while Copy is
+    locked.
+  - The drawing test checks that the brush is to scale, and that no label
+    covers another label, a dimension line or the rotation arrow, in every
+    frame of 14 parts, in mm and inch, at wide and phone widths.
 
 ## 1.9.2 – 2026-12-16
 - New: "Send link" next to Copy program and Download. The link opens the CNC

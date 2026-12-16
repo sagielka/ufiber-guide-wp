@@ -456,6 +456,35 @@ async def main():
                await page6.evaluate("() => localStorage.getItem('ufg_cnc') === null && localStorage.getItem('ufg_units') === null"))
             await ctx2.close()
 
+            # --- CNC fields: typing is never undone by a redraw (1.9.3). Sagi typed 2.64 and got 642: the panel was
+            #     rebuilt 0.4 s after "2.", which reset the field to "2" with the caret in front. ---
+            page8 = await ctx.new_page()
+            page8.on('pageerror', lambda e: errors.append(str(e)[:120]))
+            await page8.goto(url + '#/cnc')
+            await page8.wait_for_timeout(500)
+            await page8.click('.unit [data-unit="in"]'); await page8.wait_for_timeout(300)
+            await page8.click('#cncMain'); await page8.keyboard.type('0.156', delay=40); await page8.wait_for_timeout(700)
+            await page8.click('[data-cnc="cncDepth"]'); await page8.keyboard.type('2.', delay=60); await page8.wait_for_timeout(800)
+            await page8.keyboard.type('64', delay=60); await page8.wait_for_timeout(700)
+            typed = await page8.evaluate("() => [document.querySelector('[data-cnc=cncDepth]').value, +(APP.cnc.st.cnc.depth / 25.4).toFixed(4), document.activeElement.dataset.cnc]")
+            ok('a pause after "2." does not turn 2.64 into 642; the caret stays in the field', typed == ['2.64', 2.64, 'cncDepth'], typed)
+            # quick, one field after another, then Send link at once: nothing typed is lost and the tap lands
+            await page8.click('[data-cnc="cncCross"]'); await page8.keyboard.type('0.12', delay=25)
+            await page8.click('[data-cncseg="blind"][data-v="1"]'); await page8.wait_for_timeout(60)
+            await page8.click('[data-cnc="cncBottom"]'); await page8.keyboard.type('2.787', delay=25)
+            await page8.evaluate("() => { const o = copyText; copyText = (t, ...a) => { window.__copied = t; return o(t, ...a); }; }")
+            await page8.click('#cncLink'); await page8.wait_for_timeout(300)
+            fast = await page8.evaluate("() => { const c = APP.cnc.st.cnc; return [+(c.cross / 25.4).toFixed(4), c.blind, +(c.bottom / 25.4).toFixed(4), /#setup=c1_/.test(window.__copied || '')]; }")
+            ok('typing fast across fields keeps every value, and Send link works right after', fast == [0.12, True, 2.787, True], fast)
+            # the cross hole near the blind bottom (field trial FT24): the stroke ends 1 mm above the bottom
+            short = await page8.evaluate("() => [document.querySelector('.cnc-sum').textContent.includes('Z−2.748'), /near the bottom/.test(document.querySelector('#cncTab').textContent), !document.querySelector('#cncCopy').disabled]")
+            ok('a blind bottom close to the cross hole shortens the stroke and still gives a program', short == [True, True, True], short)
+            # an error locks Copy and Download, but the link still goes (to ask NOGA about the part)
+            await page8.fill('[data-cnc="cncBottom"]', '2.66'); await page8.dispatch_event('[data-cnc="cncBottom"]', 'change'); await page8.wait_for_timeout(300)
+            lock = await page8.evaluate("() => [document.querySelector('#cncCopy').disabled, document.querySelector('#cncSave').disabled, document.querySelector('#cncLink').disabled, /too close to the cross hole/.test(document.querySelector('#cncTab').textContent)]")
+            ok('with an error, Copy and Download are locked but Send link is not', lock == [True, True, False, True], lock)
+            await page8.close()
+
             # --- CNC cycle drawing: no label covers another label or a dimension line, nothing leaves the drawing,
             #     and the text is drawn at the size it is shown (1.9.3: deep, small, blind and both-sides holes) ---
             page7 = await ctx.new_page()
@@ -463,9 +492,9 @@ async def main():
             await page7.goto(url + '#/cnc')
             await page7.wait_for_timeout(500)
             await page7.fill('#cncMain', '8'); await page7.wait_for_timeout(700)
-            await page7.add_style_tag(content='#cnArr,#cnBrush,#cnN,#cnW,#cnBurr{transition:none!important} .cnc-spin.on{animation:none!important}')
+            await page7.add_style_tag(content='#cnArr,#cnBrush,#cnN,#cnW,#cnoBrush,#cnoN,#cnoW,#cnBurr{transition:none!important} .cnc-spin.on{animation:none!important}')
             clash = await page7.evaluate("""() => {
-                const parts = [[3.96, 3.05, 68.58, 'T', 76.2], [3.96, 3.05, 68.58, 'T', 67.06], [3, 1, 6], [12, 8, 90, 'X'], [8, 5, 9, 'X', 20],
+                const parts = [[3.96, 3.05, 68.58, 'T', 76.2], [3.96, 3.05, 68.58, 'T', 67.06], [3.96, 3.05, 67.06, 'T', 70.79], [3.96, 3.05, 63.5, 'T', 67.06], [3, 1, 6], [12, 8, 90, 'X'], [8, 5, 9, 'X', 20],
                   [16, 2, 8, 'T', 15], [5, 0.8, 100], [19.5, 13, 12, 'X'], [8, 3, 20, 'T', 27.5], [4, 2.5, 5, 'X', 12], [19.5, 13, 110, 'X', 200], [6, 4, 7, 'T', 300]];
                 const hit = (a, c, m = 1) => a.left < c.right - m && c.left < a.right - m && a.top < c.bottom - m && c.top < a.bottom - m;
                 const out = new Set();
@@ -477,20 +506,30 @@ async def main():
                   box.style.width = w + 'px'; cncSimFit();
                   const svg = box.querySelector('svg'), sb = svg.getBoundingClientRect(), tag = `${main}/${cross}/${depth}${shape === 'X' ? ' X' : ''}${bottom ? ' blind ' + bottom : ''} ${units} ${w}px`;
                   if (Math.abs(sb.width / +svg.getAttribute('width') - 1) > .02) out.add(`${tag}: scaled`);
+                  // left view to scale: fibers against the brush length out of the collet, as in the catalogue
+                  const C = APP.cncSimC.C, g = APP.cncSimC.geo, nut = svg.querySelector('#cnoBrush rect:nth-of-type(2)').getBBox(), fib = svg.querySelector('#cnoN path').getBBox();
+                  const want = Math.min(cncFibL(C.R), C.L - 30) / (C.L - 30), got = fib.height / -(nut.y + nut.height);
+                  if (Math.abs(got / want - 1) > .02) out.add(`${tag}: brush not to scale (${got.toFixed(3)} for ${want.toFixed(3)})`);
+                  const dl = +svg.querySelector('clipPath#cnClipD rect').getAttribute('x');
                   APP.cncSimC.F.forEach((f, k) => {
                     cncSimApply(k);
+                    const reach = C.far > C.L - 30;   // the holder would really enter the part: drawn so
+                    const arr = svg.querySelector('#cnArr');
+                    if (getComputedStyle(arr).opacity !== '0') { const ar = [...arr.querySelectorAll('g')].find(x => x.style.display !== 'none').getBoundingClientRect(); [...svg.querySelectorAll('text')].forEach(t => { if (!reach && !/^CC?W$/.test(t.textContent) && t.getBoundingClientRect().width && hit(ar, t.getBoundingClientRect())) out.add(`${tag}: rotation arrow on "${t.textContent}"`); }); }
+                    [...svg.querySelectorAll('#cnoBrush rect, #cnoBrush path')].forEach(el => { const r = el.getBoundingClientRect(); if (r.width && r.right > sb.left + dl - 2) out.add(`${tag}: to-scale view runs into the detail`); });
                     const ts = [...svg.querySelectorAll('text')].filter(t => getComputedStyle(t.closest('#cnArr') || t).opacity !== '0' && t.getBoundingClientRect().width).map(t => ({ t: t.textContent, r: t.getBoundingClientRect() }));
                     const ls = [...svg.querySelectorAll('.dl')].map(l => l.getBoundingClientRect());
                     ts.forEach((a, i) => {
                       if (a.r.left < sb.left - 1 || a.r.right > sb.right + 1 || a.r.bottom > sb.bottom + 1) out.add(`${tag}: "${a.t}" outside`);
                       ts.slice(i + 1).forEach(c => { if (hit(a.r, c.r)) out.add(`${tag}: "${a.t}" / "${c.t}"`); });
-                      ls.forEach(L => { if (hit(a.r, { left: L.left - .5, right: L.right + .5, top: L.top - .5, bottom: L.bottom + .5 })) out.add(`${tag}: "${a.t}" on a line`); });
+                      ls.forEach(L => { if (!(reach && /^CC?W$/.test(a.t)) && hit(a.r, { left: L.left - .5, right: L.right + .5, top: L.top - .5, bottom: L.bottom + .5 })) out.add(`${tag}: "${a.t}" on a line`); });
+                      if (a.r.left < sb.left + dl && a.r.right > sb.left + dl) out.add(`${tag}: "${a.t}" across the two views`);
                     });
                   });
                 }
                 APP.units = 'mm'; return [...out];
             }""")
-            ok('CNC drawing: no label covers another or a dimension line, none leaves the drawing (12 parts, mm and inch, wide and phone)', not clash, clash[:4])
+            ok('CNC drawing: brush to scale; no label covers another, a dimension line or the rotation arrow; none leaves the drawing (14 parts, mm and inch, wide and phone, every frame)', not clash, clash[:4])
 
             ok('no page errors anywhere', not errors, errors[:2])
             await browser.close()
