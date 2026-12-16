@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.7.0 – 2026-12-16
+- New: a ready-to-load CNC program for the cross-hole brush. Under a cross-hole
+  setup on a machining centre, "CNC program" builds a subprogram for FANUC
+  (Macro B), SINUMERIK 840D, OKUMA OSP or MAZAK EIA/ISO, the same four
+  controllers as NOGA MT's UBACK configurator. It runs NOGA's cycle: insert
+  the brush stopped to 5 mm past the cross hole, start clockwise inside the
+  bore, pull back and push forward through the intersection 2 or 3 times,
+  stop fully, the same counter-clockwise, stop fully, withdraw stopped.
+- The customer only adds what the setup does not know: the depth of the cross
+  hole from the face, through or blind bore, and whether the cross hole opens
+  on one side or both. Bore sizes come from the job. Speed and feed come from
+  the speeds calculator and can be changed; the program then marks them as the
+  customer's values and keeps the calculator's. Machine settings (coolant
+  code, program number, dwell, safe Z) are kept on the device.
+- The page and the program both refuse to run above the brush or spindle
+  maximum RPM, with a stroke that would start outside the bore, into the
+  bottom of a blind bore, beyond the brush's reach less 30 mm of grip, or with
+  a cross hole too large for the main bore. Copy and download are blocked
+  until it is fixed, and the program itself stops with an alarm.
+
 ## 1.6.42 – 2026-12-15
 - A chamfer is now its own feature, "Chamfer or countersink", and gets the
   End brush with the 45° tip. Its 90° point seats in a 45° chamfer. The steps
