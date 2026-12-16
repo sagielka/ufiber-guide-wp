@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.8.1 – 2026-12-16
+- CNC program: a "Program units" mm / inch switch right under the controller
+  choice. It is the same setting as the mm / inch switch in the header: all
+  sizes, the feed and the program change together, and the hint says which
+  machine mode to run it in (G20, or G70 on SINUMERIK).
+
 ## 1.8.0 – 2026-12-16
 - New: "CNC program" has its own tab in the top menu (in "More" on phones).
   Pick the material and enter the main-bore diameter; the guide picks the

@@ -369,6 +369,7 @@ function cncBody(R, st, tab) {
     <div>
       <div class="cnc-step"><span class="cnc-n">1</span><b>Your controller</b></div>
       <div class="cnc-ctrls">${Object.entries(CNC_CTRL).map(([k, c]) => `<button type="button" class="cnc-ctrl" data-cncctrl="${k}" aria-pressed="${M.ctrl === k}"><b>${c.name}</b><span>${c.sub}</span></button>`).join('')}</div>
+      <div class="field cnc-units"><label>Program units</label><div class="seg"><button type="button" data-unit="mm" aria-pressed="${!isIn()}">mm</button><button type="button" data-unit="in" aria-pressed="${isIn()}">inch</button></div><span class="hint">${isIn() ? `All sizes and the program in inches. Run it with the machine in inch mode (${M.ctrl === 'SINUMERIK' ? 'G70' : 'G20'}).` : 'All sizes and the program in mm (machine in G21 / G71).'}</span></div>
 
       <div class="cnc-step"><span class="cnc-n">2</span><b>Your part</b><span class="tiny">Z0 = the face where the main bore starts</span></div>
       <div class="cnc-fields">
