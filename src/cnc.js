@@ -28,7 +28,7 @@ const cncLen = (dia, grit) => (CROSS[dia] ? (grit >= 1200 && [3, 5, 7].includes(
 /* where a cross-hole program applies: the cross-hole brush on a machining centre or a dedicated machine */
 const cncFits = (R, st) => R && R.family === 'crosshole' && !['lathe', 'swiss', 'robot', 'hand', 'air'].includes(st?.machine?.type);
 
-function cncMach() { return Object.assign({}, CNC_DEF, store.get('ufg_cnc', {})); }
+function cncMach() { return Object.assign({}, CNC_DEF, store.get('ufg_cnc', {}), APP.cncLinkMach || {}); }
 function cncPart(st) {
   const d = st.dims || {};
   const c = st.cnc || (st.cnc = {});
@@ -62,7 +62,8 @@ function cncRec(R, st, main) {
 function cncContext(R, st) {
   const M = cncMach(), P = cncPart(st), p = R.params;
   const wet = !/air|dry/i.test(p.coolant || '') || /wet/i.test(p.coolant || '');
-  if (store.get('ufg_cnc', {}).cool === undefined) M.cool = wet ? 'M08' : '';
+  const LM = APP.cncLinkMach;   // opened from a link: its settings, not this device's
+  if (LM ? LM.coolAuto : store.get('ufg_cnc', {}).cool === undefined) M.cool = wet ? 'M08' : '';
   const L = cncLen(R.dia, R.grit.grit), max = CROSS[R.dia]?.max || 14000;
   const rec = cncRec(R, st, P.main);
   const rpm = P.rpm > 0 ? P.rpm : rec.rpm, feed = P.feed > 0 ? P.feed : rec.feed;
@@ -390,7 +391,7 @@ function cncSimGeo(C, compact) {
   const y0 = 64, s = Math.min((compact ? 230 : 250) / zMax, L.maxB / P.main, 30);
   const hb = Math.max(14, P.main * s / 2), ch = Math.max(5, P.cross * s / 2), cx = L.cx;
   const yBot0 = P.blind ? y0 + P.bottom * s : 0;
-  return Object.assign(L, { s, y0, hb, ch, cx, yc: y0 + P.depth * s, yb: Math.max(y0 + zMax * s, yBot0 + L.fs + 10), yFar: y0 + far * s, yNear: y0 + near * s, yBot: P.blind ? y0 + P.bottom * s : null, safe: y0 - 40, compact: !!compact });
+  return Object.assign(L, { s, y0, hb, ch, cx, yc: y0 + P.depth * s, yb: Math.max(y0 + zMax * s, yBot0 + L.fs + 10, y0 + far * s + L.fs + 34), yFar: y0 + far * s, yNear: y0 + near * s, yBot: P.blind ? y0 + P.bottom * s : null, safe: y0 - 40, compact: !!compact });
 }
 function cncSimSvg(C, g) {
   const P = C.P, R = C.R, { s, y0, hb, ch, cx, yc, yb, yFar, yNear, yBot, X0, X1, W, fs } = g, hex = R.grit.hex;
@@ -430,11 +431,23 @@ function cncSimSvg(C, g) {
   if (!both) dim += txt(xk - 6, ym - fs * .2, 'stroke', { a: 'end', c: '--accent', w: 600, k: .92 }) + txt(xk - 6, ym + fs * 1.05, `${lenOut(P.cross + 2 * CNC_CLEAR)} ${U}`, { a: 'end', c: '--accent', w: 600, k: .92 });
   // the brush: tip at 0, fibers above it, shank to the top
   const fl = Math.min(Math.max((P.cross + 2 * CNC_CLEAR) * s, 26), 90), dn = Math.max(6, Math.min(R.dia * s, hb * 2 - 6)), dw = hb * 2 - 2, sh = Math.max(4, Math.min((CROSS[R.dia]?.ds || 6) * s, dn));
-  const fib = (w) => { let o = ''; const n = Math.max(6, Math.round(w / 2.2)); for (let i = 0; i <= n; i++) { const x = -w / 2 + i * w / n; o += `<path d="M${(x * .35).toFixed(1)} ${-fl} L${x.toFixed(1)} 0" stroke="${hex}" stroke-width="1.5"/>`; } return o; };
+  // fibers: straight and parallel (a rectangle) while the brush is stopped; flared out to the bore wall while it turns
+  const fib = (w, top) => { let o = ''; const n = Math.max(6, Math.round(w / 2.2)); for (let i = 0; i <= n; i++) { const x = -w / 2 + i * w / n; o += `<path d="M${(x * top).toFixed(1)} ${-fl} L${x.toFixed(1)} 0" stroke="${hex}" stroke-width="1.5"/>`; } return o; };
   const brush = `<g id="cnBrush" style="transform:translateY(${g.safe}px);transition:transform .9s ease-in-out">
       <rect x="${-sh / 2}" y="-420" width="${sh}" height="${420 - fl + 2}" fill="#9aa2a9"/>
-      <g id="cnN" style="transition:opacity .35s">${fib(dn)}</g>
-      <g id="cnW" style="transition:opacity .35s;opacity:0"><g class="cnc-spin">${fib(dw)}</g></g>
+      <g id="cnN" style="transition:opacity .35s">${fib(dn, 1)}</g>
+      <g id="cnW" style="transition:opacity .35s;opacity:0"><g class="cnc-spin">${fib(dw, .35)}</g></g>
+    </g>`;
+  // direction of rotation, under the brush tip (moves with the brush; shown only while it turns).
+  // Seen from the spindle M03 is clockwise, so from the front the near side of the brush moves to the left.
+  const rx = Math.max(10, hb - 3), ry = g.compact ? 6 : 5, ty = ry + 7;
+  // the back half dashed; the front half solid, ending short of the side so the arrowhead points along it
+  const pt = a => `${(rx * Math.cos(a * Math.PI / 180)).toFixed(1)} ${(ty + ry * Math.sin(a * Math.PI / 180)).toFixed(1)}`;
+  const arc = (k) => `<path d="M${pt(180)} A${rx} ${ry} 0 0 1 ${pt(0)}" fill="none" stroke="var(--ink-3)" stroke-width="1.2" stroke-dasharray="2 3"/>` +
+    `<path d="M${pt(k > 0 ? 0 : 180)} A${rx} ${ry} 0 0 ${k > 0 ? 1 : 0} ${pt(k > 0 ? 148 : 32)}" fill="none" stroke="var(--accent)" stroke-width="2.2" marker-end="url(#cnB)"/>`;
+  const rotA = `<g id="cnArr" style="transform:translateY(${g.safe}px);transition:transform .9s ease-in-out,opacity .35s;opacity:0" aria-hidden="true">
+      <g id="cnArrCW">${arc(1)}</g><g id="cnArrCCW" style="display:none">${arc(-1)}</g>
+      <text id="cnArrT" x="0" y="${ty + ry + fs + 1}" font-size="${fs}" font-weight="700" text-anchor="middle" fill="var(--accent)" font-family="Barlow,sans-serif" paint-order="stroke" stroke="var(--surface)" stroke-width="3">CW</text>
     </g>`;
   const bw = g.compact ? 150 : 128;
   return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="The cross-hole cycle with your sizes">
@@ -445,6 +458,7 @@ function cncSimSvg(C, g) {
     <g id="cnBurr" style="transition:opacity .6s">${burrs}</g>
     ${dim}
     <g transform="translate(${cx} 0)" clip-path="url(#cnClip)">${brush}</g>
+    <g transform="translate(${cx} 0)">${rotA}</g>
     <g id="cnRot" transform="translate(${W - 10} 24)"><rect x="${-bw}" y="-16" width="${bw}" height="30" rx="15" fill="var(--surface-2)" stroke="var(--line)"/><circle id="cnDot" cx="${-bw + 16}" cy="-1" r="5" fill="var(--ink-3)"/><text id="cnRotT" x="${-bw + 28}" y="4" font-size="${g.compact ? 15 : 13}" font-weight="700" fill="var(--ink)" font-family="Barlow,sans-serif">STOPPED</text></g>
   </svg>`;
 }
@@ -464,6 +478,11 @@ function cncSimApply(k) {
   const y = f.z === 'out' ? g.safe : f.z === 'far' ? g.yFar : g.yNear;
   $('#cnBrush', svg).style.transform = `translateY(${y}px)`;
   $('#cnN', svg).style.opacity = f.wide ? 0 : 1; $('#cnW', svg).style.opacity = f.wide ? 1 : 0;
+  const ar = $('#cnArr', svg);
+  if (ar) {
+    ar.style.transform = `translateY(${y}px)`; ar.style.opacity = f.rot ? 1 : 0;
+    if (f.rot) { $('#cnArrCW', svg).style.display = f.rot === 'CW' ? '' : 'none'; $('#cnArrCCW', svg).style.display = f.rot === 'CCW' ? '' : 'none'; $('#cnArrT', svg).textContent = f.rot; }
+  }
   const sp = $('#cnW .cnc-spin', svg); if (sp) { sp.classList.toggle('on', !!f.rot); sp.classList.toggle('ccw', f.rot === 'CCW'); }
   $('#cnBurr', svg).style.opacity = f.burr;
   $('#cnRotT', svg).textContent = f.rot ? `${f.rot} ${fmtN(S.rpm)}` : 'STOPPED';
@@ -519,7 +538,7 @@ function cncBody(R, st, tab) {
       </div>
       <div class="cnc-opts">
         <div><label class="cnc-lbl">Cross hole opens</label><div class="cnc-cards">${card('shape', 'T', P.shape === 'T', 'One side', 'T-hole', cncSketch('T'))}${card('shape', 'X', P.shape === 'X', 'Both sides', 'goes right through', cncSketch('X'))}</div></div>
-        <div><label class="cnc-lbl">Main bore</label><div class="cnc-cards">${card('blind', 0, !P.blind, 'Through', 'open at the bottom', cncSketch('through'))}${card('blind', 1, P.blind, 'Blind', 'closed bottom', cncSketch('blind'))}</div></div>
+        <div><label class="cnc-lbl">Main bore</label><div class="cnc-cards">${card('blind', 0, !P.blind, 'Through', 'open bottom', cncSketch('through'))}${card('blind', 1, P.blind, 'Blind', 'closed bottom', cncSketch('blind'))}</div></div>
       </div>
       <div class="cnc-fields">
         ${P.blind ? field('cncBottom', 'Depth of the bore bottom', lenVal(P.bottom), 'From Z0', lenU(), !(P.bottom > 0)) : ''}
@@ -551,7 +570,7 @@ function cncBody(R, st, tab) {
       ${ready ? cncSimBlock(C) : ''}
       ${C.errs.map(e => `<div class="callout warn">${I.warn}<div><b>Fix before running</b>${esc(e)} The program stops with an alarm.</div></div>`).join('')}
       ${ready ? `<pre class="cnc-code" id="cncCode" tabindex="0" aria-label="CNC program">${esc(cncProgram(C))}</pre>
-      <div class="row" style="margin-top:10px"><button class="btn primary small" id="cncCopy"${C.errs.length ? ' disabled' : ''}>${I.copy} Copy program</button><button class="btn small" id="cncSave"${C.errs.length ? ' disabled' : ''}>Download ${esc(cncFileName(C))}</button></div>`
+      <div class="row" style="margin-top:10px"><button class="btn primary small" id="cncCopy"${C.errs.length ? ' disabled' : ''}>${I.copy} Copy program</button><button class="btn small" id="cncSave"${C.errs.length ? ' disabled' : ''}>Download ${esc(cncFileName(C))}</button><button class="btn small" id="cncLink"${C.errs.length ? ' disabled' : ''} title="A link that opens this program, with the same part, speed, feed and controller">${I.link} Send link</button></div>`
         : `<div class="cnc-empty">${I.info}<div>Enter ${C.need.map(k => missing[k]).join(', ').replace(/, ([^,]*)$/, ' and $1')} to build the program.</div></div>`}
       <ul class="cnc-safe">
         <li>Measure the tool length at the brush tip.</li>
@@ -646,7 +665,7 @@ function cncTabInner() {
 const CNC_NEWS_UNTIL = Date.UTC(2027, 0, 16);   // one month from the 1.7.x release
 function cncNews(now = Date.now()) {
   if (now >= CNC_NEWS_UNTIL || store.get('ufg_news_cnc', false)) return false;
-  if (APP.view === 'cnc' || APP.parsed?.shared) return false;
+  if (APP.view === 'cnc' || APP.parsed?.shared || APP.cncShared) return false;
   const d = document.createElement('dialog');
   d.className = 'news-pop'; d.setAttribute('aria-labelledby', 'newsT');
   const img = typeof HERO_IMG !== 'undefined' && HERO_IMG.p_crosshole;
@@ -670,11 +689,81 @@ M05               (stop, then withdraw)</pre>
   try { d.showModal(); } catch (e) { d.setAttribute('open', ''); }
   return true;
 }
-function cncSetMach(k, v) { const m = store.get('ufg_cnc', {}); m[k] = v; store.set('ufg_cnc', m); }
+function cncSetMach(k, v) { const m = store.get('ufg_cnc', {}); m[k] = v; store.set('ufg_cnc', m); if (APP.cncLinkMach) { delete APP.cncLinkMach[k]; if (k === 'cool') delete APP.cncLinkMach.coolAuto; } }
+
+/* ---------- a link to this program ----------
+   Everything that makes the program, in a short readable token that uses only letters, digits,
+   "_" and "-" (so it passes through the WordPress page exactly like a setup link):
+     c1_r14_M8_C3_D20_B30_X1_S3_P7000_F280_G800_R12000_Ks_Ui_N8102_QM51_W1p5_Z20_E800
+   c1 · material row · main bore, cross hole, depth, bottom (blind only) · both sides · strokes ·
+   rpm and feed when typed in · grit · spindle max · controller · inch · machine settings that differ
+   from the defaults. Sizes and feed are always mm. Opening one shows the CNC tab with the same program;
+   the controller and machine settings apply to that visit only and do not replace the visitor's own. */
+const CNC_K = { FANUC: 'f', SINUMERIK: 's', OKUMA: 'o', MAZAK: 'm' };
+function cncToken(st) {
+  const P = cncPart(st), M = cncMach(), n = v => String(+Number(v).toFixed(4)).replace('.', 'p');
+  const e = v => unescape(encodeURIComponent(String(v))).replace(/[^A-Za-z0-9]/g, c => '-' + c.charCodeAt(0).toString(16).padStart(2, '0'));
+  const out = ['c1', 'r' + n(sfRowOf(st).id)];
+  if (P.main > 0) out.push('M' + n(P.main));
+  if (P.cross > 0) out.push('C' + n(P.cross));
+  if (P.depth > 0) out.push('D' + n(P.depth));
+  if (P.blind && P.bottom > 0) out.push('B' + n(P.bottom));
+  if (P.shape === 'X') out.push('X1');
+  if (P.strokes !== 2) out.push('S' + P.strokes);
+  if (P.rpm > 0) out.push('P' + Math.round(P.rpm));
+  if (P.feed > 0) out.push('F' + n(P.feed));
+  if (st.override?.grit) out.push('G' + st.override.grit);
+  if (st.machine?.maxRpm) out.push('R' + Math.round(st.machine.maxRpm));
+  out.push('K' + (CNC_K[M.ctrl] || 'f'));
+  if (isIn()) out.push('Ui');
+  if (M.prog !== CNC_DEF.prog) out.push('N' + e(M.prog));
+  const LM = APP.cncLinkMach;
+  if (LM ? !LM.coolAuto : store.get('ufg_cnc', {}).cool !== undefined) out.push('Q' + e(M.cool));   // typed in; otherwise it follows the brush (wet or dry) on both ends
+  if (+M.dwell !== CNC_DEF.dwell) out.push('W' + n(M.dwell));
+  if (+M.safeZ !== CNC_DEF.safeZ) out.push('Z' + n(M.safeZ));
+  if (+M.entry !== CNC_DEF.entry) out.push('E' + n(M.entry));
+  return out.join('_');
+}
+/** Read a CNC link. Everything is checked before it reaches the engine; anything odd is left out. */
+function cncFromLink(tok) {
+  if (typeof tok !== 'string' || tok.length > 400 || !/^c1(_[A-Za-z0-9-]*)*$/.test(tok)) return null;
+  const un = v => parseFloat(String(v).replace('p', '.')), ok = (v, lo, hi) => isFinite(v) && v >= lo && v <= hi;
+  const ue = v => { try { return decodeURIComponent(escape(String(v).replace(/-([0-9a-f]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16))))); } catch (e) { return null; } };
+  const st = newState(); st.task = 'crosshole'; st.feature = 'cross'; st.machine.type = 'mc';
+  // a setting the link leaves out is the default (that is why the sender's link left it out), not the visitor's own
+  const c = st.cnc = {}, mach = { ctrl: 'FANUC', prog: CNC_DEF.prog, dwell: CNC_DEF.dwell, safeZ: CNC_DEF.safeZ, entry: CNC_DEF.entry, coolAuto: true };
+  let row = 2, grit = null, inch = false;
+  for (const seg of tok.split('_').slice(1)) {
+    const k = seg[0], v = seg.slice(1), x = un(v);
+    if (k === 'r' && SF_ROWS.some(r => r.id === x)) row = x;
+    else if (k === 'M' && ok(x, 0.1, 500)) c.main = st.dims.main = x;
+    else if (k === 'C' && ok(x, 0.1, 500)) c.cross = x;
+    else if (k === 'D' && ok(x, 0.1, 2000)) c.depth = x;
+    else if (k === 'B' && ok(x, 0.1, 2000)) { c.blind = true; c.bottom = x; }
+    else if (k === 'X' && v === '1') c.shape = 'X';
+    else if (k === 'S' && ok(x, 1, 9)) c.strokes = Math.round(x);
+    else if (k === 'P' && ok(x, 1, 200000)) c.rpm = Math.round(x);
+    else if (k === 'F' && ok(x, 1, 100000)) c.feed = x;
+    else if (k === 'G' && GRITS.some(g => g.grit === x)) grit = x;
+    else if (k === 'R' && ok(x, 100, 200000)) st.machine.maxRpm = Math.round(x);
+    else if (k === 'K') { const ct = Object.keys(CNC_K).find(q => CNC_K[q] === v); if (ct) mach.ctrl = ct; }
+    else if (k === 'U') inch = v === 'i';
+    else if (k === 'N') { const t = ue(v); if (t !== null && /^\d{1,5}$/.test(t)) mach.prog = t; }
+    else if (k === 'Q') { const t = ue(v); if (t !== null && /^[A-Z0-9 ]{0,10}$/.test(t)) { mach.cool = t; delete mach.coolAuto; } }
+    else if (k === 'W' && ok(x, 0.5, 60)) mach.dwell = x;
+    else if (k === 'Z' && ok(x, 0.5, 500)) mach.safeZ = x;
+    else if (k === 'E' && ok(x, 1, 50000)) mach.entry = x;
+  }
+  cncTabMat(st, row, true);
+  if (grit && c.main > 0) { const R = recommend(st); if (R.family === 'crosshole') st.override = { family: 'crosshole', dia: R.dia, grit }; }
+  APP.cnc = { st }; APP.cncLinkMach = mach; APP.cncShared = true;
+  APP.units = inch ? 'in' : 'mm';   // the program's units, for this visit (not saved as the visitor's choice)
+  return APP.cnc;
+}
 
 if (typeof document !== 'undefined') {
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-cncctrl],[data-cncseg],[data-cnciso],[data-cncgrit],[data-cncstroke],#cncSimPlay,#cncCopy,#cncSave,#cncRecBack,#cncFull'); if (!t) return;
+  const t = e.target.closest('[data-cncctrl],[data-cncseg],[data-cnciso],[data-cncgrit],[data-cncstroke],#cncSimPlay,#cncCopy,#cncSave,#cncLink,#cncRecBack,#cncFull'); if (!t) return;
   if (t.id === 'cncSimPlay') { cncSimToggle(); return; }
   const T = cncTarget(), st = T.st; if (!st) return;
   if (t.id === 'cncFull') { APP.ws = JSON.parse(JSON.stringify(st)); go('result'); return; }
@@ -694,6 +783,13 @@ document.addEventListener('click', e => {
   const C = cncContext(T.R, st); if (C.need.length || C.errs.length) return;
   const code = cncProgram(C);
   if (t.id === 'cncCopy') { copyText(code, t, `${I.copy} Copy program`); return; }
+  if (t.id === 'cncLink') {
+    const url = SHARE.link(cncToken(st)); if (!url) return;
+    const label = `${I.link} Send link`, title = `UFIBER CNC program · ${CNC_CTRL[C.M.ctrl]?.name || C.M.ctrl} · ${T.R.sku}`;
+    if (navigator.share && matchMedia('(pointer:coarse)').matches) navigator.share({ title, text: title, url }).catch(e => { if (!e || e.name !== 'AbortError') copyText(url, t, label); });
+    else copyText(url, t, label);
+    return;
+  }
   if (t.id === 'cncSave') {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([code.replace(/\n/g, '\r\n') + '\r\n'], { type: 'text/plain' }));

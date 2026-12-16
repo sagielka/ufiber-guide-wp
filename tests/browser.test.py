@@ -424,6 +424,38 @@ async def main():
             ok('the chat asks the site for room to think and answer', last_body.get('max_tokens', 0) >= 1024, last_body.get('max_tokens'))
             ok('the chat stays usable after failures', await page4.evaluate("() => !!APP.sample && !APP.chat.busy"))
 
+            # --- CNC "Send link": the link reopens the same program on another device (1.9.2) ---
+            page5 = await ctx.new_page()
+            page5.on('pageerror', lambda e: errors.append(str(e)[:120]))
+            await page5.goto(url + '#/cnc')
+            await page5.wait_for_timeout(600)
+            await page5.click('[data-cnciso="M"]')
+            await page5.fill('#cncMain', '8'); await page5.wait_for_timeout(700)
+            await page5.fill('[data-cnc="cncDepth"]', '20'); await page5.wait_for_timeout(600)
+            await page5.fill('[data-cnc="cncCross"]', '3'); await page5.wait_for_timeout(600)
+            await page5.click('[data-cncseg="blind"][data-v="1"]'); await page5.wait_for_timeout(300)
+            await page5.fill('[data-cnc="cncBottom"]', '35'); await page5.wait_for_timeout(600)
+            await page5.click('[data-cncstroke="1"]'); await page5.wait_for_timeout(300)
+            await page5.click('[data-cncctrl="SINUMERIK"]'); await page5.wait_for_timeout(300)
+            await page5.click('.cnc-units [data-unit="in"]'); await page5.wait_for_timeout(500)
+            sent_code = await page5.locator('#cncCode').inner_text()
+            await page5.evaluate("() => { const o = copyText; copyText = (t, ...a) => { window.__copied = t; return o(t, ...a); }; }")
+            await page5.click('#cncLink'); await page5.wait_for_timeout(300)
+            link = await page5.evaluate("() => window.__copied || ''")
+            ok('"Send link" copies a link to the program', '#setup=c1_' in link and 'Ks' in link and 'Ui' in link, link)
+            ctx2 = await browser.new_context(viewport={'width': 1280, 'height': 1000})
+            await ctx2.route('https://fonts.googleapis.com/**', lambda r: r.abort())
+            page6 = await ctx2.new_page()
+            page6.on('pageerror', lambda e: errors.append(str(e)[:120]))
+            await page6.goto(link)
+            await page6.wait_for_timeout(1900)
+            got_code = await page6.locator('#cncCode').inner_text() if await page6.locator('#cncCode').count() else ''
+            ok('the link opens the CNC tab with the same program, on a device with other settings', got_code == sent_code and 'R101' in got_code, got_code[:200])
+            ok('no "New" pop-up over a shared program', await page6.locator('.news-pop').count() == 0)
+            ok('opening a link does not change the visitor\'s saved controller or units',
+               await page6.evaluate("() => localStorage.getItem('ufg_cnc') === null && localStorage.getItem('ufg_units') === null"))
+            await ctx2.close()
+
             ok('no page errors anywhere', not errors, errors[:2])
             await browser.close()
     finally:

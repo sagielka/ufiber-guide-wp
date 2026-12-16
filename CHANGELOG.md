@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.9.2 – 2026-12-16
+- New: "Send link" next to Copy program and Download. The link opens the CNC
+  tab with the same program: material, bore, cross hole, depth, blind
+  bottom, both sides, strokes, grit, speed and feed, controller, units and
+  machine settings. On phones it opens the share sheet; elsewhere it copies
+  the link. The controller, units and settings in a link apply to that visit
+  only and do not replace the visitor's own. Works on noga.com the same way
+  as a setup link (#ufiber=...). No "New" pop-up over a shared program.
+  tests/cnc_sim.test.js checks that hundreds of random links reopen exactly
+  the same program on a device with other settings, and that bad links are
+  ignored.
+- Cycle drawing: the fibers are straight (a rectangle) while the brush is
+  stopped and flare out only while it turns. An arrow under the brush shows
+  the direction of rotation, with CW or CCW (seen from the spindle, so the
+  near side moves left for CW).
+- "Your part": the cross-hole diameter box lines up with the depth box (a
+  field next to one with a hint sat lower), and the four option cards are
+  the same height ("Through: open bottom").
+
 ## 1.9.1 – 2026-12-16
 - Fix: in inch mode, a part right at a limit (cross hole 1 mm above a blind
   bore's bottom, or at the brush's full reach) made the program stop with

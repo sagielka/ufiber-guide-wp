@@ -121,8 +121,8 @@ const SHARE = (() => {
     return st;
   }
   /** The address someone can paste to a colleague. */
-  function link() {
-    const token = encode(APP.ws);
+  function link(tok) {
+    const token = tok || encode(APP.ws);
     if (!token) return '';
     if (APP.hostUrl) {                    // inside WordPress: the host page told us its address
       const base = APP.hostUrl.split('#')[0];
@@ -132,12 +132,15 @@ const SHARE = (() => {
     return location.origin + location.pathname + '#setup=' + token;
   }
   /** Read a setup out of the address on startup. */
-  function fromUrl() {
+  function token() {
     try {
       const q = new URLSearchParams(location.search);
-      const token = q.get('setup') || (location.hash.match(/[#&](?:setup|ufiber)=([A-Za-z0-9\-_]+)/) || [])[1];
-      return token ? decode(token) : null;
-    } catch (e) { return null; }
+      return q.get('setup') || (location.hash.match(/[#&](?:setup|ufiber)=([A-Za-z0-9\-_]+)/) || [])[1] || '';
+    } catch (e) { return ''; }
+  }
+  function fromUrl() {
+    const t = token();
+    return t ? decode(t) : null;
   }
   /** Keep the address in step as the setup changes. */
   function push() {
@@ -149,6 +152,6 @@ const SHARE = (() => {
     }
     try { history.replaceState(null, '', location.pathname + '#setup=' + token); } catch (e) { }
   }
-  return { encode, decode, link, fromUrl, push };
+  return { encode, decode, link, token, fromUrl, push };
 })();
 
