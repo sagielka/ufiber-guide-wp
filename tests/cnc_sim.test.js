@@ -13,8 +13,8 @@ const load = f => fs.readFileSync(path.join(SRC, f), 'utf8').replace(/if \(typeo
 const ctx = { console, module: { exports: {} }, navigator: { language: 'en' }, location: { search: '' }, btoa, atob, escape, unescape,
   localStorage: { _: {}, getItem(k) { return this._[k] ?? null; }, setItem(k, v) { this._[k] = String(v); }, removeItem(k) { delete this._[k]; } } };
 vm.createContext(ctx);
-vm.runInContext([fs.readFileSync(path.join(SRC, 'cases_block.txt'), 'utf8'), load('engine.js'), load('sf.js'), load('msg.js'), load('nlu.js'), load('ui1.js'), load('ui4.js'), load('cnc.js')].join('\n') +
-  ';globalThis.__E={recommend,newState,cncContext,cncProgram,APP,store};', ctx);
+vm.runInContext([fs.readFileSync(path.join(SRC, 'cases_block.txt'), 'utf8'), load('engine.js'), load('sf.js'), load('msg.js'), load('nlu.js'), load('ui1.js'), load('ui4.js'), load('ui6.js'), load('cnc.js')].join('\n') +
+  ';globalThis.__E={recommend,newState,cncContext,cncProgram,cncToken,cncFromLink,cncTabMat,APP,store,SF_ROW_TO_MAT};', ctx);
 const E = ctx.__E;
 const ROWS = [2, 7, 14, 12, 15, 22, 27, 34, 37, 38];
 const ROWMAT = { 2: ['carbon', 'annealed'], 7: ['carbon', 'treated'], 14: ['stainless', 'aust'], 12: ['stainless', 'mart'], 15: ['castiron', 'grey'], 22: ['aluminum', 'wrought'], 27: ['brass', null], 34: ['hrsa', 'ni'], 37: ['titanium', null], 38: ['hardened', 'le55'] };
@@ -138,6 +138,48 @@ for (let n = 0; n < +(process.env.N || 700); n++) {
     if (T.cool && C.M.cool) fail('coolant left on', { ctrl });
   }
 }
+/* ---- "Send link": the link must reopen exactly the same program, on another device ---- */
+let links = 0;
+const CTRLS = ['FANUC', 'MAZAK', 'SINUMERIK', 'OKUMA'];
+for (let n = 0; n < Math.max(100, +(process.env.N || 700) / 3); n++) {
+  const st = E.newState(); st.task = 'crosshole'; st.feature = 'cross'; st.machine.type = 'mc';
+  const row = pick(ROWS); E.cncTabMat(st, row, true);
+  const main = pick([3, 4, 5, 6, 7.5, 8, 9.5, 11, 12, 14, 16, 19.5]); st.dims.main = main;
+  const cross = r1(0.8, main * .7), depth = r1(cross / 2 + 6, 110), blind = rnd() < .4;
+  st.cnc = { main, cross, depth, blind, bottom: blind ? +(depth + cross / 2 + r1(7, 40)).toFixed(2) : null, shape: rnd() < .4 ? 'X' : 'T', strokes: 1 + Math.floor(rnd() * 5) };
+  if (rnd() < .3) st.cnc.rpm = pick([5000, 6500, 9000]);
+  if (rnd() < .3) st.cnc.feed = pick([150, 220.5, 400]);
+  if (rnd() < .2) st.machine.maxRpm = pick([6000, 8000, 12000]);
+  let R = E.recommend(st); if (R.family !== 'crosshole') continue;
+  if (rnd() < .3) { st.override = { family: 'crosshole', dia: R.dia, grit: pick([400, 600, 800, 1000]) }; R = E.recommend(st); if (R.family !== 'crosshole') continue; }
+  // the sender's device
+  const mach = { ctrl: pick(CTRLS) };
+  if (rnd() < .4) mach.prog = String(1000 + Math.floor(rnd() * 8999));
+  if (rnd() < .4) mach.cool = pick(['M08', 'M07', 'M51', '']);
+  if (rnd() < .3) mach.dwell = pick([1, 1.5, 3]);
+  if (rnd() < .3) mach.safeZ = pick([5, 20, 50]);
+  if (rnd() < .3) mach.entry = pick([500, 800, 2000]);
+  E.APP.cncLinkMach = null; E.APP.units = rnd() < .5 ? 'in' : 'mm'; E.store.set('ufg_cnc', mach);
+  const C1 = E.cncContext(R, st); if (C1.need.length) continue;
+  const prog1 = E.cncProgram(C1), tok = E.cncToken(st), units = E.APP.units;
+  if (!/^c1(_[A-Za-z0-9-]*)+$/.test(tok) || tok.length > 400) { fail('link token', { tok }); continue; }
+  // the visitor's device: other settings, other units
+  E.store.set('ufg_cnc', { ctrl: 'FANUC', prog: '9999', cool: 'M99', dwell: 7, safeZ: 99, entry: 99 }); E.APP.units = units === 'in' ? 'mm' : 'in'; E.APP.cnc = null;
+  const got = E.cncFromLink(tok); if (!got) { fail('link not read', { tok }); continue; }
+  const st2 = got.st, C2 = E.cncContext(E.recommend(st2), st2), prog2 = E.cncProgram(C2);
+  links++;
+  if (prog2 !== prog1) { const a = prog1.split('\n'), b = prog2.split('\n'), i = a.findIndex((l, j) => l !== b[j]); fail('link opens a different program', { tok, line: i, want: a[i], got: b[i] }); }
+  if (E.store.get('ufg_cnc', {}).ctrl !== 'FANUC' || E.store.get('ufg_units', null) !== null) fail('link changed the visitor\'s saved settings', { tok });
+  E.APP.cncLinkMach = null;
+}
+// a link is data from outside: junk is refused or ignored, never thrown
+for (const bad of ['', 'c1', 'c2_M8', 'c1_M8<script>', 'c1_Mabc_C-1_D1e9_Kz_Q-3c-3e', 'x'.repeat(500), 'c1_' + 'M8_'.repeat(200)]) {
+  let r; try { r = E.cncFromLink(bad); } catch (e) { fail('link threw', { bad, e: String(e) }); continue; }
+  if (bad === 'c1_Mabc_C-1_D1e9_Kz_Q-3c-3e' ? (r && (r.st.cnc.main || r.st.cnc.cross || r.st.cnc.depth || E.APP.cncLinkMach.cool !== undefined || E.APP.cncLinkMach.ctrl !== 'FANUC')) : (bad === 'c1' ? !r : r)) fail('bad link accepted', { bad });
+}
+E.APP.cncLinkMach = null;
+console.log({ links });
+if (!links) fail('no link round trips ran', {});
 console.log({ runs, valid, alarmsOk, boundary, fails: fails.length }); fails.forEach(f => console.log('FAIL ' + f));
 // every safety alarm must be reachable in every controller (6 checks; SINUMERIK and OKUMA report them by text)
 const AKk = Object.keys(globalThis.AK || {});

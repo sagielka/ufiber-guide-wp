@@ -1,1 +1,1 @@
-try{const st=SHARE.fromUrl(); if(st){APP.ws=st; APP.parsed={shared:true}; APP.view='result';}}catch(e){}
+try{const tok=SHARE.token(); if(/^c1_/.test(tok)){ if(cncFromLink(tok)) APP.view='cnc'; } else { const st=SHARE.fromUrl(); if(st){APP.ws=st; APP.parsed={shared:true}; APP.view='result';} }}catch(e){}
