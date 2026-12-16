@@ -498,3 +498,29 @@ body.kb #view:focus-visible{ outline:2px solid var(--accent); outline-offset:4px
 .news-tag{ display:inline-block; background:var(--accent); color:#fff; font:700 12px/1 var(--f-num); letter-spacing:.06em; text-transform:uppercase; padding:5px 9px; border-radius:999px }
 .news-code{ margin:12px 0 0; background:#0f1419; color:#e6edf3; border-radius:var(--r-s); padding:10px 12px; font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; overflow:hidden; white-space:pre }
 @media print{ .news-pop{ display:none !important } }
+.cnc-units{ margin-top:10px }
+
+/* CNC panel: option cards with sketches, stroke stepper, the animated cycle */
+.cnc-opts{ display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; margin-top:12px }
+.cnc-lbl{ display:block; font-weight:600; margin-bottom:6px }
+.cnc-cards{ display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px }
+.cnc-card{ display:grid; justify-items:center; gap:2px; padding:8px 6px 9px; border:1px solid var(--line); border-radius:var(--r-s); background:var(--surface); color:var(--ink); cursor:pointer; text-align:center }
+.cnc-card svg{ width:72px; height:48px; display:block; margin-bottom:2px }
+.cnc-card b{ font-size:14px } .cnc-card span{ font-size:12px; color:var(--ink-2) }
+.cnc-card[aria-pressed="true"]{ border-color:var(--ink); box-shadow:inset 0 0 0 1px var(--ink); background:var(--surface-2) }
+.cnc-stepper{ width:max-content; display:inline-flex; align-items:stretch; border:1px solid var(--line); border-radius:999px; overflow:hidden; background:var(--surface) }
+.cnc-stepper button{ width:42px; min-height:42px; border:0; background:var(--surface-2); color:var(--ink); font:700 20px/1 var(--f-num); cursor:pointer }
+.cnc-stepper button[disabled]{ opacity:.35; cursor:not-allowed }
+.cnc-stepper input{ width:56px; border:0; text-align:center; font:700 18px/1 var(--f-num); background:transparent; color:var(--ink); -moz-appearance:textfield }
+.cnc-stepper input::-webkit-outer-spin-button,.cnc-stepper input::-webkit-inner-spin-button{ -webkit-appearance:none; margin:0 }
+.cnc-sim{ border:1px solid var(--line); border-radius:var(--r-s); background:var(--surface); margin-bottom:12px; overflow:hidden }
+.cnc-sim-svg svg{ display:block; width:100%; height:auto; max-height:430px }
+.cnc-sim-bar .btn{ white-space:nowrap; flex:none }
+.cnc-sim-bar{ display:flex; align-items:center; gap:12px; padding:8px 12px; border-top:1px solid var(--line); background:var(--surface-2) }
+.cnc-sim-cap{ font-weight:600; font-size:14px; line-height:1.35 }
+.cnc-sim-prog{ height:3px; background:var(--line-2) } .cnc-sim-prog i{ display:block; height:100%; background:var(--accent); transition:width .9s ease }
+.cnc-spin{ transform-box:fill-box; transform-origin:center }
+.cnc-spin.on{ animation:cncSpin .18s linear infinite } .cnc-spin.on.ccw{ animation-direction:reverse }
+@keyframes cncSpin{ 0%{ transform:scaleX(1) } 50%{ transform:scaleX(.55) } 100%{ transform:scaleX(1) } }
+@media (prefers-reduced-motion: reduce){ .cnc-spin.on{ animation:none } #cnBrush{ transition:none !important } }
+@media (max-width:560px){ .cnc-opts{ grid-template-columns:1fr } }

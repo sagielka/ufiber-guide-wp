@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.9.0 – 2026-12-16
+- CNC program: an animated drawing of the cycle with the customer's own
+  sizes (Z0, cross-hole depth and diameter, main bore, near and far points,
+  stroke length, blind-bore bottom). It plays the same moves as the program:
+  insert stopped past the burr, start CW, the strokes, full stop, CCW, the
+  strokes, full stop, withdraw stopped, with the spindle state and a caption
+  for each move. Plays once on its own; "Play the cycle" replays it.
+- Strokes per direction is now a number (1 to 9) with − / +, default 2. Above
+  3 it says that NOGA recommends 2 to 3, and it shows the total for both
+  directions.
+- "Cross hole opens: one side / both sides" and "Main bore: through / blind"
+  are now cards with a small sketch of each.
+- CNC program: a "Program units" mm / inch switch right under the controller
+  choice. It is the same setting as the mm / inch switch in the header: all
+  sizes, the feed and the program change together, and the hint says which
+  machine mode to run it in (G20, or G70 on SINUMERIK).
+
 ## 1.8.0 – 2026-12-16
 - New: "CNC program" has its own tab in the top menu (in "More" on phones).
   Pick the material and enter the main-bore diameter; the guide picks the
