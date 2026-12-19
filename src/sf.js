@@ -134,7 +134,6 @@ const SF_GRITX = { 150: 1.15, 200: 1.12, 400: 1.08, 600: 1.04, 800: 1, 1000: .98
    SUS303 manifold 9,000, published cross-hole jobs 7,200–10,800) and the market's published starting speeds
    (Ø1.5 9,000–11,000 · Ø3 7,000–10,000 · Ø5 8,000–10,000 · Ø7 7,000–9,000 · Ø11 6,000–7,500). */
 const SF_CH_BASE = { 1.5: [9000, 11000], 3: [8000, 10000], 5: [8500, 10000], 7: [7500, 9000], 11: [6500, 8000] };
-const SF_CH_ADVISOR_PILOT = { 1.5: [3.5, 5], 3: [5, 8], 5: [8, 10], 7: [10, 14], 11: [14, 20] };
 const SF_SURF_WIN = { 6: [9000, 12000], 15: [5700, 7200], 25: [5000, 6000], 40: [2700, 3600], 60: [1800, 2400], 100: [1000, 1400] };
 // UFIBER radial disc table (noga.com disc page) by material class
 const SF_DISC = {
@@ -221,7 +220,6 @@ function sfShank({ row, bore, grit, mode = 'deburr', worn = false, maxRpm = null
   if (grit < 1000) out.notes.push('NOGA\'s catalogue suggests starting this method at #1200 (it expands more), then #1000 if burrs remain. Your table grit is coarser — fine for heavier burrs.');
   return out;
 }
-function sfAdvisorSize(bore) { const f = Object.entries(SF_CH_ADVISOR_PILOT).filter(([, r]) => bore >= r[0] && bore <= r[1]).map(([d]) => +d); return f.length ? Math.max(...f) : null; }
 function sfCross({ row, bore, grit, mode = 'deburr', worn = false, maxRpm = null, size = null }) {
   const C = row.C; const pol = mode === 'polish';
   const out = { family: 'crosshole', checks: [], notes: [], cool: SF_COOL[C.cool], source: 'NOGA Cross-Hole table + NOGA RPM Advisor formula', engLabel: 'Stroke' };
@@ -248,14 +246,12 @@ function sfCross({ row, bore, grit, mode = 'deburr', worn = false, maxRpm = null
   if (!fits.length) { out.error = bore < 1.2 ? 'Below Ø1.2 mm there is no standard UFIBER brush. Ask NOGA for an engineering review.' : 'No standard brush fits this bore.'; return out; }
   const pick = size && fits.find(f => f.d === size) ? fits.find(f => f.d === size) : fits[fits.length - 1];
   const d = pick.d, r = pick.r, base = SF_CH_BASE[d], mx = CROSS[d].max;
-  const ar = SF_CH_ADVISOR_PILOT[d]; // interpolate exactly as NOGA's RPM Advisor does
-  const pos = Math.min(1, Math.max(0, (bore - ar[0]) / (ar[1] - ar[0])));
+  // interpolate across the catalogue range used for this grit, exactly as NOGA's RPM Advisor (1.7.0+) does
+  const pos = Math.min(1, Math.max(0, (bore - r[0]) / (r[1] - r[0])));
   const b = base[0] + pos * (base[1] - base[0]);
   const newRpm = Math.min(mx, r100(b * (SF_GRITX[g] || 1))); const wornRpm = Math.min(mx, r100(newRpm * 1.1));
   Object.assign(out, { size: d, pilot: r, rpm: worn ? wornRpm : newRpm, newRpm, wornRpm, rpmRange: [newRpm, Math.min(mx, r100(newRpm * 1.25))], rpmMax: mx, baseRpm: r100(b), gritX: SF_GRITX[g], feedRange: pol ? C.feedP : C.feedD, passes: pol ? C.passP : C.passD });
   out.feed = out.feedRange[0];
-  const adv = sfAdvisorSize(bore);
-  if (adv && adv !== d) out.checks.push(`NOGA's RPM Advisor would pick a Ø${adv} brush for this bore — it uses bore ranges (Ø3: 5–8, Ø5: 8–10, Ø7: 10–14 mm) that differ from the UFIBER catalogue and website (Ø3: 5–7, Ø5: 7–9 / 8–10, Ø7: 9–14 / 10–20 mm). This uses the catalogue.`);
   if (maxRpm && out.rpm > maxRpm) { out.notes.push(`Limited to your ${maxRpm.toLocaleString()} RPM spindle — the brush will expand less; add passes.`); out.rpm = maxRpm; }
   return out;
 }
@@ -293,5 +289,5 @@ function sfDisc({ row, dia = 22, mode = 'deburr', maxRpm = null }) {
   return out;
 }
 
-if (typeof module !== 'undefined' && module.exports) module.exports = { gradeInfo, gradesIn, gradeRows, cleanGrades, sfShank, sfShankFits, SF_SHANKS, SF_ROWS, sfRow, sfRowFor, sfSurface, sfVcBased, sfCross, sfPoint, sfEnd, sfDisc, sfLabel, SF_COOL, SF_GRITX, SF_SURF_WIN, SF_DISC, SF_DISC_OF, sfAdvisorSize, sfCrossFits };
+if (typeof module !== 'undefined' && module.exports) module.exports = { gradeInfo, gradesIn, gradeRows, cleanGrades, sfShank, sfShankFits, SF_SHANKS, SF_ROWS, sfRow, sfRowFor, sfSurface, sfVcBased, sfCross, sfPoint, sfEnd, sfDisc, sfLabel, SF_COOL, SF_GRITX, SF_SURF_WIN, SF_DISC, SF_DISC_OF, sfCrossFits };
 
