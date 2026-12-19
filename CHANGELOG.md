@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.10.4 – 2026-12-19
+- Cross-hole speeds: the starting RPM is interpolated across the catalogue
+  pilot-hole range of the chosen brush and grit (Ø3 5–7, Ø5 7–9 / #1200+ 8–10,
+  Ø7 9–14 / #1200+ 10–20 mm), the same table the noga.com cross-hole page shows.
+  NOGA's RPM calculator 1.7.0 now picks the brush by the same ranges, so the
+  guide and the calculator give the same brush and RPM for every bore and grit
+  (checked on 1,660 combinations).
+- The note "NOGA's RPM Advisor would pick a different brush" is gone: the two
+  no longer differ.
+
 ## 1.10.3 – 2026-12-19
 - Surface brush on a shank, checked against the real tests: it strokes on the
   bore axis by default, because the fibers flare to the wall by themselves.

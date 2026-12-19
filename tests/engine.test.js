@@ -768,7 +768,7 @@ We are facing horizontal and vertical line mark on chamfer of 0.17 x45.`;
     st2.cnc.main = 9; const c1 = E.cncContext(R2, st2);
     ok('a different main bore re-runs the calculator for that bore', c1.rec.src === 'bore' && c1.rpm > 0, c1.rec);
     st2.cnc.main = 8; st2.cnc.rpm = 6000; st2.cnc.feed = 280; const c2 = E.cncContext(R2, st2), f2 = E.cncProgram(c2);
-    ok('the customer can override speed and feed, and the program says so', c2.own && f2.includes('#103 = 6000 ') && f2.includes('#104 = 280.') && /Customer values: 6000 RPM[\s\S]*calculator gave 8500 RPM/.test(f2), f2.slice(0, 600));
+    ok('the customer can override speed and feed, and the program says so', c2.own && f2.includes('#103 = 6000 ') && f2.includes('#104 = 280.') && /Customer values: 6000 RPM[\s\S]*calculator gave 9300 RPM/.test(f2), f2.slice(0, 600));
     st2.cnc.rpm = 15000; ok('an override above the brush maximum is refused', E.cncContext(R2, st2).errs.some(e => /maximum of this brush/.test(e)));
   }
   ok('a hole beyond the brush reach is refused', E.cncContext(...job({ main: 8, cross: 4, depth: 98 })).errs.some(e => /grip/.test(e)));
@@ -783,7 +783,7 @@ We are facing horizontal and vertical line mark on chamfer of 0.17 x45.`;
   st.material = 'stainless'; st.sub = 'aust'; st.sfRow = 14; st.dims.main = 8; st.cnc.main = 8; st.cnc.cross = 3; st.cnc.depth = 20;
   const h = E.cncTabInner(), R = E.recommend(st);
   ok('CNC tab: Ø8 stainless → UF2550 and a program', /UF2550/.test(h) && /id="cncCode"/.test(h), R.sku);
-  ok('CNC tab: program carries the Guide speed and feed (8500 / F250)', /#103 = 8500/.test(h) && /#104 = 250\./.test(h));
+  ok('CNC tab: program carries the Guide speed and feed (9300 / F250: Ø8 is mid-range of the Ø5 catalogue 7–9 mm)', /#103 = 9300/.test(h) && /#104 = 250\./.test(h));
   st.dims.main = 25; st.cnc.main = 25;
   // above Ø20 (Sagi, 19-Dec-2026): the surface brush on a shank, as the app recommends, with an orbit when it leaves room
   { const h25 = E.cncTabInner(), C = E.cncContext(E.recommend(st), st);
