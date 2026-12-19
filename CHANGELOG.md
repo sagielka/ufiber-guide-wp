@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.10.1 – 2026-12-19
+## 1.10.2 – 2026-12-19
 - Surface brush on a shank, checked against the real tests: it strokes on the
   bore axis by default, because the fibers flare to the wall by themselves.
   Every tested setup works that way: extra-large cross-hole brushes on the
@@ -15,6 +15,14 @@
   The customer can still set any orbit.
 - The same rule in the Find-a-tool notes and the speeds calculator ("circular
   toolpath" only above 5 mm of radial room).
+
+## 1.10.1 – 2026-12-19
+- CNC program: the controller can be changed again on noga.com. On the site
+  the guide runs in a sandboxed frame where the browser does not let it save
+  anything, and the choice was read back from that empty storage, so FANUC
+  stayed selected whatever was clicked. Saved choices are now also kept in
+  memory for the visit, so the controller and the machine settings (coolant
+  code, program number, dwell, safe Z) follow every click on the site too.
 
 ## 1.10.0 – 2026-12-19
 - CNC program for main bores above Ø20 mm. Cross-hole brushes stop at Ø20, so

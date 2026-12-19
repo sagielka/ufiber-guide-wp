@@ -563,6 +563,25 @@ async def main():
             }""")
             ok('CNC drawing: brush to scale; no label covers another, a dimension line or the rotation arrow; none leaves the drawing (14 parts, mm and inch, wide and phone, every frame)', not clash, clash[:4])
 
+            # --- on noga.com the guide runs in a sandboxed iframe with no storage (localStorage throws) ---
+            page9 = await ctx.new_page()
+            page9.on('pageerror', lambda e: errors.append(str(e)[:120]))
+            await page9.set_content(f'<iframe id="f" src="{url}?embed=1#/cnc" style="width:1280px;height:1400px" '
+                                    'sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals"></iframe>')
+            await page9.wait_for_timeout(2500)
+            fr = page9.frame_locator('#f')
+            await page9.keyboard.press('Escape')   # the 'New' pop-up: nothing can mark it seen in there
+            await fr.locator('#cncMain').fill('10'); await fr.locator('#cncMain').press('Tab'); await page9.wait_for_timeout(700)
+            picked = []
+            for k in ('SINUMERIK', 'OKUMA', 'MAZAK', 'FANUC'):
+                await fr.locator(f'[data-cncctrl="{k}"]').click(force=True); await page9.wait_for_timeout(250)
+                on = await fr.locator('.cnc-ctrl[aria-pressed="true"]').get_attribute('data-cncctrl')
+                used = await page9.frames[1].evaluate("cncMach().ctrl")
+                picked.append((k, on, used))
+            ok('sandboxed iframe (as on noga.com): every controller can be picked and the program uses it',
+               all(k == on == used for k, on, used in picked), picked)
+            await page9.close()
+
             ok('no page errors anywhere', not errors, errors[:2])
             await browser.close()
     finally:
