@@ -14,7 +14,7 @@ const ctx = { console, module: { exports: {} }, navigator: { language: 'en' }, l
   localStorage: { _: {}, getItem(k) { return this._[k] ?? null; }, setItem(k, v) { this._[k] = String(v); }, removeItem(k) { delete this._[k]; } } };
 vm.createContext(ctx);
 vm.runInContext([fs.readFileSync(path.join(SRC, 'cases_block.txt'), 'utf8'), load('engine.js'), load('sf.js'), load('msg.js'), load('nlu.js'), load('ui1.js'), load('ui4.js'), load('ui6.js'), load('cnc.js')].join('\n') +
-  ';globalThis.__E={recommend,newState,cncContext,cncProgram,cncToken,cncFromLink,cncTabMat,APP,store,SF_ROW_TO_MAT};', ctx);
+  ';globalThis.__E={recommend,newState,cncContext,cncProgram,cncToken,cncFromLink,cncTabMat,APP,store,SF_ROW_TO_MAT,sfShankFits,CNC_PITCH};', ctx);
 const E = ctx.__E;
 const ROWS = [2, 7, 14, 12, 15, 22, 27, 34, 37, 38];
 const ROWMAT = { 2: ['carbon', 'annealed'], 7: ['carbon', 'treated'], 14: ['stainless', 'aust'], 12: ['stainless', 'mart'], 15: ['castiron', 'grey'], 22: ['aluminum', 'wrought'], 27: ['brass', null], 34: ['hrsa', 'ni'], 37: ['titanium', null], 38: ['hardened', 'le55'] };
@@ -30,7 +30,7 @@ function run(code, ctrl) {
   const v = {}, ev = e => Function('v', 'return (' + toJs(e) + ')')(v);
   const sin = ctrl === 'SINUMERIK';
   const lines = code.split('\n').map(l => (sin ? l.replace(/;.*$/, '') : l.replace(/\([^)]*\)/g, '')).trim()).filter(l => l && l !== '%');
-  const T = { z: null, spin: 0, S: 0, cool: 0, moves: [], events: [], alarm: null, end: null };
+  const T = { z: null, x: 0, y: 0, inc: false, spin: 0, S: 0, cool: 0, moves: [], events: [], alarm: null, end: null };
   const labelAt = {}; lines.forEach((l, i) => { const m = l.match(/^N([A-Z0-9]+)\b/); if (m) labelAt[m[1]] = i; });
   const findEnd = (i, open, close) => { let d = 0; for (let j = i; j < lines.length; j++) { if (open.test(lines[j])) d++; if (close.test(lines[j])) { d--; if (d === 0) return j; } } throw 'no end ' + i; };
   const whileStack = [];
@@ -47,8 +47,8 @@ function run(code, ctrl) {
     if ((m = l.match(/^IF \[(.+)\] GOTO (\d+)$/))) { i = ev(m[1]) ? labelAt[m[2]] : i + 1; continue; }
     if ((m = l.match(/^IF \[(.+)\] N([A-Z0-9]+)$/))) { i = ev(m[1]) ? labelAt[m[2]] : i + 1; continue; }
     if ((m = l.match(/^GOTO N([A-Z0-9]+)$/))) { i = labelAt[m[1]]; continue; }
-    if ((m = l.match(/^WHILE \[(.+)\] DO1$/))) { if (ev(m[1])) { whileStack.push(i); i++; } else i = findEnd(i, /^WHILE/, /^END1$/) + 1; continue; }
-    if (l === 'END1') { i = whileStack.pop(); continue; }
+    if ((m = l.match(/^WHILE \[(.+)\] DO(\d)$/))) { if (ev(m[1])) { whileStack.push(i); i++; } else i = findEnd(i, new RegExp('^WHILE .* DO' + m[2] + '$'), new RegExp('^END' + m[2] + '$')) + 1; continue; }
+    if (/^END\d$/.test(l)) { i = whileStack.pop(); continue; }
     if ((m = l.match(/^WHILE (.+)$/))) { if (ev(m[1])) { whileStack.push(i); i++; } else i = findEnd(i, /^WHILE/, /^ENDWHILE$/) + 1; continue; }
     if (l === 'ENDWHILE') { i = whileStack.pop(); continue; }
     if ((m = l.match(/^IF (.+)$/)) && sin) {
@@ -61,39 +61,60 @@ function run(code, ctrl) {
     if ((m = l.match(/^(#|R|VC)(\d+) = (.+)$/))) { v[+m[2]] = ev(m[3]); i++; continue; }
     if (/^(M99|RET|RTS|M02|M30)$/.test(l)) { T.end = l; break; }
     // machine words
-    const w = {}; l.replace(/([A-Z])=?((?:#|R|VC)\d+|-?[\d.]+)/g, (_, k, x) => { w[k] = /^[#RV]/.test(x) ? v[+x.replace(/\D/g, '')] : parseFloat(x); });
+    const w = {}; l.replace(/([A-Z])=?(-?(?:#|R|VC)\d+|-?[\d.]+)/g, (_, k, x) => { w[k] = /^-?[#RV]/.test(x) ? (x[0] === '-' ? -1 : 1) * v[+x.replace(/\D/g, '')] : parseFloat(x); });
     const words = l.match(/\b[GM]\d+/g) || [];
     for (const g of words) {
       const n = +g.slice(1), t = g[0];
-      if (t === 'M' && n === 3) { T.spin = 1; T.events.push({ k: 'CW', z: T.z }); }
-      if (t === 'M' && n === 4) { T.spin = -1; T.events.push({ k: 'CCW', z: T.z }); }
-      if (t === 'M' && n === 5) { T.spin = 0; T.events.push({ k: 'STOP', z: T.z }); }
+      if (t === 'M' && n === 3) { T.spin = 1; T.events.push({ k: 'CW', z: T.z, x: T.x, y: T.y }); }
+      if (t === 'M' && n === 4) { T.spin = -1; T.events.push({ k: 'CCW', z: T.z, x: T.x, y: T.y }); }
+      if (t === 'M' && n === 5) { T.spin = 0; T.events.push({ k: 'STOP', z: T.z, x: T.x, y: T.y }); }
       if (t === 'M' && n === 8) T.cool = 1;
       if (t === 'M' && n === 9) T.cool = 0;
       if (t === 'G' && n === 4) T.events.push({ k: 'DWELL', t: w.X ?? w.F, z: T.z });
     }
     if (w.S != null) T.S = w.S;
-    if (w.Z != null && words.some(g => /^G0?[01]$/.test(g))) { T.moves.push({ from: T.z, to: w.Z, spin: T.spin, F: words.includes('G00') || words.includes('G0') ? 'rapid' : w.F, S: T.S }); T.z = w.Z; }
+    if (words.some(g => /^G91$/.test(g))) T.inc = true;
+    if (words.some(g => /^G90$/.test(g))) T.inc = false;
+    const mot = words.filter(g => /^G0?[0-3]$/.test(g)).pop();
+    if (mot && (w.Z != null || w.X != null || w.Y != null)) {
+      const nx = w.X == null ? T.x : T.inc ? T.x + w.X : w.X, ny = w.Y == null ? T.y : T.inc ? T.y + w.Y : w.Y, nz = w.Z == null ? T.z : T.inc ? T.z + w.Z : w.Z;
+      const arc = /^G0?[23]$/.test(mot);
+      if (arc && !T.inc) throw 'arc in G90';
+      T.moves.push({ from: T.z, to: nz, x0: T.x, y0: T.y, x: nx, y: ny, arc: arc ? { dir: +mot.slice(1) === 2 ? 'CW' : 'CCW', cx: T.x + (w.I || 0), cy: T.y + (w.J || 0), r: Math.hypot(w.I || 0, w.J || 0) } : null, spin: T.spin, F: /^G0?0$/.test(mot) ? 'rapid' : w.F, S: T.S });
+      T.x = nx; T.y = ny; T.z = nz;
+    }
     i++;
   }
   return T;
 }
 
-const fails = []; let runs = 0, alarmsOk = 0, valid = 0, boundary = 0, shortRuns = 0;
+const fails = []; let runs = 0, alarmsOk = 0, valid = 0, boundary = 0, shortRuns = 0, sbRuns = 0, orbitRuns = 0, wholeRuns = 0;
+const MAIN_CH = [3, 4, 5, 6, 7.5, 8, 9.5, 11, 12, 14, 16, 19.5], MAIN_SB = [20.5, 22, 25, 27.5, 28, 30, 33, 38, 42, 45, 50, 62, 75, 101, 120];
+/* a job above Ø20: any surface brush that fits (or, rarely, one that does not), and sometimes the customer's own orbit */
+function shankJob(st, R, main) {
+  if (R.family !== 'shank') return R;
+  const fits = E.sfShankFits(main, R.grit.grit).map(f => f.d);
+  if (fits.length > 1 && rnd() < .5) { st.override = { family: 'shank', dia: pick(fits), grit: R.grit.grit }; R = E.recommend(st); }
+  if (rnd() < .2) st.cnc.orbit = +(rnd() * ((main - R.dia) / 2 + 1.5)).toFixed(1);
+  return R;
+}
 const fail = (msg, info) => { if (fails.length < 40) fails.push(msg + ' ' + JSON.stringify(info)); };
 for (let n = 0; n < +(process.env.N || 700); n++) {
   const st = E.newState(); st.task = 'crosshole'; st.feature = 'cross';
   const row = pick(ROWS); [st.material, st.sub] = ROWMAT[row]; st.sfRow = row;
-  const main = pick([3, 4, 5, 6, 7.5, 8, 9.5, 11, 12, 14, 16, 19.5]); st.dims.main = main;
+  const sbJob = rnd() < .45, main = pick(sbJob ? MAIN_SB : MAIN_CH); st.dims.main = main;
   const cross = rnd() < .1 ? r1(main * .7, main * 1.1) : r1(0.8, main * .75);
-  const depth = rnd() < .08 ? r1(0.5, cross / 2 + 5) : r1(cross / 2 + 6, 110);
+  const depth = rnd() < .08 ? r1(0.5, cross / 2 + 5) : r1(cross / 2 + 6, sbJob ? 150 : 110);
   const blind = rnd() < .35, shape = rnd() < .4 ? 'X' : 'T';
   // a third of the blind bores have the bottom close to the cross hole: a shortened stroke, or too close (alarm)
   const bottom = blind ? (rnd() < .33 ? +(depth + cross / 2 + r1(-1.5, 7)).toFixed(2) : +(depth + cross / 2 + r1(7, 40)).toFixed(1)) : null;
   st.cnc = { depth, cross, main, blind, bottom, shape, strokes: 1 + Math.floor(rnd() * 5) };
-  if (rnd() < .12) st.cnc.rpm = pick([16000, 21000, 9000]);
+  // the whole main bore: blind (bottom above) or through (its length, sometimes too short)
+  if (rnd() < .3) { st.cnc.zone = 'bore'; if (!blind) st.cnc.blen = +(depth + cross / 2 + (rnd() < .15 ? r1(-2, 2) : r1(2, 90))).toFixed(1); }
+  if (rnd() < .12) st.cnc.rpm = pick([16000, 21000, 9000, 3000]);
   if (rnd() < .1) st.machine.maxRpm = pick([6000, 8000, 12000]);
-  const R = E.recommend(st); if (R.family !== 'crosshole') continue;
+  let R = E.recommend(st); if (!['crosshole', 'shank'].includes(R.family)) continue;
+  R = shankJob(st, R, main); if (!['crosshole', 'shank'].includes(R.family)) continue;
   for (const ctrl of ['FANUC', 'MAZAK', 'SINUMERIK', 'OKUMA']) for (const units of ['mm', 'in']) {
     E.APP.units = units; E.store.set('ufg_cnc', { ctrl });
     const C = E.cncContext(R, st); if (C.need.length) continue;
@@ -102,16 +123,32 @@ for (let n = 0; n < +(process.env.N || 700); n++) {
     const k = units === 'in' ? 1 / 25.4 : 1, tol = units === 'in' ? 0.0003 : 0.002;
     const far = -C.far * k, near = -C.near * k;
     // the page's own errors that the program also checks (spindle max is the page's only)
-    const pageErr = C.errs.filter(e => !/spindle's/.test(e)).length > 0;
+    // (NOGA's minimum bore per surface brush is a page rule, not a program check)
+    const pageErr = C.errs.filter(e => !/spindle's|NOGA uses the Ø/.test(e)).length > 0;
     if (T.alarm && !pageErr) { fail('program alarms but the page said OK', { ctrl, units, alarm: T.alarm, P: C.P, rpm: C.rpm }); continue; }
     if (pageErr && !T.alarm) {
       // allowed only at an exact boundary (the page blocks copy and download there anyway)
-      const P = C.P, gaps = [P.blind ? (P.bottom - 1) - (P.depth + P.cross / 2) : 1, (C.L - 30) - C.far, C.near, P.main - P.cross, P.shape === 'X' ? 0.7 * P.main - P.cross : 1, C.max - C.rpm];
+      const P = C.P, gaps = [P.blind ? (P.bottom - 1) - (P.depth + P.cross / 2) : 1, C.whole && !P.blind ? (P.blen - 1) - (P.depth + P.cross / 2) : 1, (C.L - 30) - C.far, C.near, P.main - P.cross, P.shape === 'X' ? 0.7 * P.main - P.cross : 1, C.max - C.rpm, C.sb ? P.main / 2 - C.orbit - R.dia / 2 : 1];
       if (!gaps.some(g => Math.abs(g) < 0.01)) fail('page error with no program alarm', { ctrl, units, errs: C.errs, P }); else boundary++;
       continue;
     }
     if (T.alarm) { alarmsOk++; (globalThis.AK = globalThis.AK || {})[ctrl + ':' + T.alarm] = (AK[ctrl + ':' + T.alarm] || 0) + 1; if (T.moves.length) fail('moved before alarm', { ctrl }); continue; }
-    valid++;
+    valid++; if (C.sb) sbRuns++; if (C.orbit > 0) orbitRuns++; if (C.whole) wholeRuns++;
+    // the orbit: helical turns around the bore axis, never closer to the wall than the brush allows;
+    // the brush is on the axis whenever it is stopped, starts or stops
+    const orb = C.orbit * k, half = (C.P.main / 2 - C.R.dia / 2) * k;
+    for (const mv of T.moves) {
+      const rr = Math.max(Math.hypot(mv.x, mv.y), Math.hypot(mv.x0 ?? 0, mv.y0 ?? 0));
+      if (!mv.spin && rr > tol) fail('moves off the axis with the brush stopped', { ctrl, mv });
+      if (rr > orb + tol || (C.sb && rr > half + tol)) fail('off the axis further than the orbit', { ctrl, rr, orb, half });
+      if (mv.arc) {
+        if (!(C.orbit > 0)) fail('arc without an orbit', { ctrl });
+        if (Math.hypot(mv.arc.cx, mv.arc.cy) > tol || Math.abs(mv.arc.r - orb) > tol || Math.abs(mv.x - mv.x0) > tol) fail('orbit not a full turn around the bore axis', { ctrl, arc: mv.arc });
+        if (mv.arc.dir !== (mv.spin === 1 ? 'CW' : 'CCW')) fail('orbit direction', { ctrl, arc: mv.arc, spin: mv.spin });
+        if (Math.abs(mv.to - mv.from) > E.CNC_PITCH * k + tol) fail('helix pitch', { ctrl, dz: mv.to - mv.from });
+      }
+    }
+    for (const e of T.events) if (e.k !== 'DWELL' && Math.hypot(e.x, e.y) > tol) fail('spindle start or stop off the axis', { ctrl, e });
     if (T.end !== { FANUC: 'M99', MAZAK: 'M99', SINUMERIK: 'RET', OKUMA: 'RTS' }[ctrl]) fail('end', { ctrl, end: T.end });
     // every move with the spindle on stays between near and far, inside the bore
     for (const mv of T.moves) if (mv.spin) {
@@ -130,12 +167,20 @@ for (let n = 0; n < +(process.env.N || 700); n++) {
     T.events.forEach((e, j) => { if (e.k !== 'DWELL' && j > 0 && (e.k === 'CW' || e.k === 'CCW' || (e.k === 'STOP' && j > 1))) { const d = T.events[j + 1]; if (!d || d.k !== 'DWELL' || !(d.t >= 0.5)) fail('no dwell after spindle change', { ctrl, e }); } });
     // strokes: pull-back moves per direction
     const cw = T.moves.filter(mv => mv.spin === 1 && mv.to > mv.from).length, ccw = T.moves.filter(mv => mv.spin === -1 && mv.to > mv.from).length;
-    if (cw !== C.P.strokes || ccw !== C.P.strokes) fail('stroke count', { ctrl, cw, ccw, want: C.P.strokes });
+    const per = C.P.strokes * (C.orbit > 0 ? C.turns : 1);
+    if (cw !== per || ccw !== per) fail('stroke count', { ctrl, cw, ccw, want: per });
+    // every stroke runs the whole way, near to far
+    const zs = T.moves.filter(mv => mv.spin).map(mv => mv.to);
+    if (Math.abs(Math.max(...zs) - near) > tol * 4 || Math.abs(Math.min(...zs) - far) > tol * 4) fail('stroke ends', { ctrl, units, top: Math.max(...zs), near, bot: Math.min(...zs), far });
     // the stroke really crosses the whole intersection: 5 mm past each side, or (a blind bore with the
     // bottom close) past the far edge and ending 1 mm above the bottom
     const crossTop = -(C.P.depth - C.P.cross / 2) * k, crossBot = -(C.P.depth + C.P.cross / 2) * k;
     if (!(near - crossTop >= 5 * k - tol)) fail('clearance near', { ctrl, near, crossTop });
-    if (C.short) { shortRuns++; if (!(crossBot - far >= -tol && Math.abs(far - -(C.P.bottom - 1) * k) <= tol && crossBot - far < 5 * k)) fail('short stroke', { ctrl, units, far, crossBot, bottom: C.P.bottom }); }
+    if (C.whole) {
+      const end = C.P.blind ? C.P.bottom : C.P.blen;
+      if (Math.abs(far - -(end - 1) * k) > tol || crossBot - far < -tol) fail('whole bore far point', { ctrl, units, far, end });
+      if (Math.abs(near - -Math.min(C.near0, C.fib + 2) * k) > tol) fail('whole bore near point', { ctrl, units, near, fib: C.fib });
+    } else if (C.short) { shortRuns++; if (!(crossBot - far >= -tol && Math.abs(far - -(C.P.bottom - 1) * k) <= tol && crossBot - far < 5 * k)) fail('short stroke', { ctrl, units, far, crossBot, bottom: C.P.bottom }); }
     else if (!(crossBot - far >= 5 * k - tol)) fail('clearance far', { ctrl, far, crossBot });
     // withdraw stopped: every move upward past near happens with spindle off
     for (const mv of T.moves) if (mv.to > near + tol && mv.spin) fail('withdraw spinning', { ctrl, mv });
@@ -153,14 +198,16 @@ const CTRLS = ['FANUC', 'MAZAK', 'SINUMERIK', 'OKUMA'];
 for (let n = 0; n < Math.max(100, +(process.env.N || 700) / 3); n++) {
   const st = E.newState(); st.task = 'crosshole'; st.feature = 'cross'; st.machine.type = 'mc';
   const row = pick(ROWS); E.cncTabMat(st, row, true);
-  const main = pick([3, 4, 5, 6, 7.5, 8, 9.5, 11, 12, 14, 16, 19.5]); st.dims.main = main;
+  const main = pick(rnd() < .4 ? MAIN_SB : MAIN_CH); st.dims.main = main;
   const cross = r1(0.8, main * .7), depth = r1(cross / 2 + 6, 110), blind = rnd() < .4;
   st.cnc = { main, cross, depth, blind, bottom: blind ? +(depth + cross / 2 + r1(7, 40)).toFixed(2) : null, shape: rnd() < .4 ? 'X' : 'T', strokes: 1 + Math.floor(rnd() * 5) };
+  if (rnd() < .3) { st.cnc.zone = 'bore'; if (!blind) st.cnc.blen = +(depth + cross / 2 + r1(2, 60)).toFixed(2); }
   if (rnd() < .3) st.cnc.rpm = pick([5000, 6500, 9000]);
   if (rnd() < .3) st.cnc.feed = pick([150, 220.5, 400]);
   if (rnd() < .2) st.machine.maxRpm = pick([6000, 8000, 12000]);
-  let R = E.recommend(st); if (R.family !== 'crosshole') continue;
-  if (rnd() < .3) { st.override = { family: 'crosshole', dia: R.dia, grit: pick([400, 600, 800, 1000]) }; R = E.recommend(st); if (R.family !== 'crosshole') continue; }
+  let R = E.recommend(st); if (!['crosshole', 'shank'].includes(R.family)) continue;
+  if (R.family === 'shank') R = shankJob(st, R, main);
+  else if (rnd() < .3) { st.override = { family: 'crosshole', dia: R.dia, grit: pick([400, 600, 800, 1000]) }; R = E.recommend(st); if (R.family !== 'crosshole') continue; }
   // the sender's device
   const mach = { ctrl: pick(CTRLS) };
   if (rnd() < .4) mach.prog = String(1000 + Math.floor(rnd() * 8999));
@@ -189,8 +236,9 @@ for (const bad of ['', 'c1', 'c2_M8', 'c1_M8<script>', 'c1_Mabc_C-1_D1e9_Kz_Q-3c
 E.APP.cncLinkMach = null;
 console.log({ links });
 if (!links) fail('no link round trips ran', {});
-console.log({ runs, valid, alarmsOk, boundary, shortRuns, fails: fails.length });
-if (!shortRuns) fail('no shortened blind-bore strokes ran', {}); fails.forEach(f => console.log('FAIL ' + f));
+console.log({ runs, valid, alarmsOk, boundary, shortRuns, sbRuns, orbitRuns, wholeRuns, fails: fails.length });
+if (!shortRuns) fail('no shortened blind-bore strokes ran', {});
+if (!sbRuns || !orbitRuns || !wholeRuns) fail('no surface-brush, orbit or whole-bore programs ran', {}); fails.forEach(f => console.log('FAIL ' + f));
 // every safety alarm must be reachable in every controller (6 checks; SINUMERIK and OKUMA report them by text)
 const AKk = Object.keys(globalThis.AK || {});
 const perCtrl = c => AKk.filter(k => k.startsWith(c + ':')).length;
