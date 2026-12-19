@@ -471,7 +471,7 @@ async def main():
             await page9.click('[data-cncdia="15"]'); await page9.wait_for_timeout(500)
             code = await page9.locator('#cncCode').inner_text()
             orbit = await page9.locator('[data-cnc="cncOrbit"]').input_value()
-            ok('picking the Ø15 brush: orbit 6.5 mm and helical turns in the program', orbit == '6.5' and 'G02 X0 Y0' in code and 'UF1715' in code, orbit)
+            ok('picking the Ø15 brush: orbit 2.5 mm (5 mm left for the flare) and helical turns in the program', orbit == '2.5' and 'G02 X0 Y0' in code and 'UF1715' in code, orbit)
             await page9.click('[data-cncseg="zone"][data-v="bore"]'); await page9.wait_for_timeout(400)
             await page9.fill('[data-cnc="cncBlen"]', '60'); await page9.wait_for_timeout(700)
             code = await page9.locator('#cncCode').inner_text() if await page9.locator('#cncCode').count() else ''

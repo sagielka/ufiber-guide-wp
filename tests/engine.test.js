@@ -779,12 +779,20 @@ We are facing horizontal and vertical line mark on chamfer of 0.17 x45.`;
   // above Ø20 (Sagi, 19-Dec-2026): the surface brush on a shank, as the app recommends, with an orbit when it leaves room
   { const h25 = E.cncTabInner(), C = E.cncContext(E.recommend(st), st);
     ok('CNC tab: Ø25 bore → Ø15 surface brush on the UF5001 shank and a program', /UF1715/.test(h25) && /UF5001/.test(h25) && /id="cncCode"/.test(h25), C.R.sku);
-    eq('CNC tab: Ø15 in Ø25 orbits 4 mm (1 mm off the wall at rest), 2 turns per 13 mm stroke', [C.orbit, C.turns, C.far - C.near], [4, 2, 13]);
-    ok('CNC program: the orbit is a helical G02 (CW) / G03 (CCW) around the axis', /G02 X0 Y0 Z#122 I-#115/.test(h25) && /G03 X0 Y0 Z-#122 I-#115/.test(h25)); }
+    // checked against the real tests (Sagi, 19-Dec): XEBEC's CH-A34-15 runs Ø15 in Ø20–25 bores on the axis
+    eq('CNC tab: Ø15 in Ø25 strokes on the axis, like XEBEC CH-A34-15 (Ø20–25 bores)', [C.orbit, /G02/.test(h25)], [0, false]); }
+  st.cnc.orbit = 3;
+  { const C = E.cncContext(E.recommend(st), st), code = E.cncProgram(C);
+    eq('CNC: a customer orbit of 3 mm → 2 helical turns per 13 mm stroke', [C.orbit, C.turns, C.far - C.near], [3, 2, 13]);
+    ok('CNC program: the orbit is a helical G02 (CW) / G03 (CCW) around the axis', /G02 X0 Y0 Z#122 I-#115/.test(code) && /G03 X0 Y0 Z-#122 I-#115/.test(code)); }
+  st.cnc.orbit = null;
   st.dims.main = 30; st.cnc.main = 30; st.override = {};
   { const h30 = E.cncTabInner(), C = E.cncContext(E.recommend(st), st);
     ok('CNC tab: Ø30 bore → Ø25 recommended, Ø15 offered', /data-cncdia="25"[^>]*aria-pressed="true"/.test(h30) && /data-cncdia="15"/.test(h30), C.R.dia);
-    eq('CNC tab: Ø25 in Ø30 keeps 1 mm at rest → orbit 1.5', C.orbit, 1.5);
+    eq('CNC tab: Ø25 in Ø30 → on the axis (XEBEC CH-A34-25 covers Ø30–35)', C.orbit, 0);
+    st.dims.main = 40; st.cnc.main = 40; st.override = { family: 'shank', dia: 15, grit: 1200 };
+    eq('CNC tab: a Ø15 picked for a Ø40 bore orbits 7.5 mm, leaving the tested 5 mm for the flare', E.cncContext(E.recommend(st), st).orbit, 7.5);
+    st.dims.main = 30; st.cnc.main = 30; st.override = {};
     st.cnc.orbit = 0; ok('CNC program: orbit 0 → strokes on the axis', !/G02/.test(E.cncProgram(E.cncContext(E.recommend(st), st)))); st.cnc.orbit = null; }
   st.dims.main = 27.5; st.cnc.main = 27.5; st.override = { family: 'shank', dia: 25, grit: 1200 };
   ok('CNC tab: Ø25 #1200 in a Ø27.5 bore is below NOGA\'s Ø28 → page error', E.cncContext(E.recommend(st), st).errs.some(e => /from Ø28/.test(e)));

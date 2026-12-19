@@ -623,7 +623,7 @@ function finishShank(R, st, size, grit, mat, mode, machine, maxRpm, main, cross)
   const rowS = sfRowOf(st); const SFs = main ? sfShank({ row: rowS, bore: main, grit, mode, size, deep }) : null;
   const sh = SFs && SFs.shank ? SFs.shank : (S.shanks.find(s => deep ? s[2].includes('120') : !s[2].includes('120')) || S.shanks[0]);
   if (sh) R.holders.push({ role: 'Shank', sku: sh[0], desc: `${sh[1]} — ${sh[2]}` });
-  if (SFs && SFs.clearance >= 1) R.notes.push(`The Ø${size} brush leaves about ${SFs.clearance} mm radial clearance in the Ø${main} bore. Use a circular-interpolated or offset toolpath so the fiber tips reach the cross-hole edge.`);
+  if (SFs && SFs.clearance > 5) R.notes.push(`The Ø${size} brush leaves about ${SFs.clearance} mm radial clearance in the Ø${main} bore. Tested setups reach about 5 mm of radial room by flaring alone, on the bore axis (field-proven: a Ø15 brush for Ø20–25 bores, a Ø25 for Ø30–35; a spinning Ø15 #2000 flares to about Ø29 at 6,000 RPM). With more room, run a circular toolpath so the fiber tips reach the cross-hole edge.`);
   const row = sfRowOf(st); R.sfRow = row.id;
   let rpm = sfSurface({ row, dia: size, grit, mode, inBore: true }).rpm;
   if (isLathe(machine)) rpm = liveToolSpeed(R, machine, maxRpm, rpm, `The Ø${size} surface brush on a shank`);

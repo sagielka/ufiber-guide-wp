@@ -211,7 +211,7 @@ function sfShank({ row, bore, grit, mode = 'deburr', worn = false, maxRpm = null
   const clr = (bore - pick) / 2;
   Object.assign(out, { size: pick, fits, rpm: s.rpm, rpmRange: s.rpmRange, rpmMax: s.rpmMax, newRpm: s.rpm, feedRange: pol ? C.feedP : C.feedD, passes: pol ? C.passP : C.passD, shank, shanks, clearance: +clr.toFixed(1) });
   out.feed = out.feedRange[0];
-  if (clr >= 1) out.notes.push(`The Ø${pick} brush leaves about ${out.clearance} mm radial clearance in a Ø${bore} bore. Use a circular-interpolated or offset toolpath so the fiber tips reach the cross-hole edge on the bore wall.`);
+  if (clr > 5) out.notes.push(`The Ø${pick} brush leaves about ${out.clearance} mm radial clearance in a Ø${bore} bore. Tested setups reach about 5 mm of radial room by flaring alone, on the bore axis (field-proven: a Ø15 brush for Ø20–25 bores, a Ø25 for Ø30–35; a spinning Ø15 #2000 flares to about Ø29 at 6,000 RPM). With more room, run a circular toolpath so the fiber tips reach the cross-hole edge.`);
   if (pick === 15) out.notes.push(sfSpread15Note(out.rpm));
   out.notes.push('Insert the brush and start rotation inside the bore; stop rotation before withdrawing. Pass completely across the intersection and don\'t dwell over the cross hole.');
   if (grit < 1000) out.notes.push('NOGA\'s catalogue suggests starting this method at #1200 (it expands more), then #1000 if burrs remain. Your table grit is coarser — fine for heavier burrs.');

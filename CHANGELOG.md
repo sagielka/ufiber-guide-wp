@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.10.1 – 2026-12-19
+- Surface brush on a shank, checked against the real tests: it strokes on the
+  bore axis by default, because the fibers flare to the wall by themselves.
+  Every tested setup works that way: extra-large cross-hole brushes on the
+  market (Ø15 for Ø20–25 bores, Ø20 for Ø25–30, Ø25 for Ø30–35, 7,000 RPM,
+  300 mm/min), a Ø40 surface brush in a large ID (2,800 RPM), a spread test
+  (Ø15 #2000 flares to Ø28.9 at the tips at 6,000 RPM) and NOGA's Ø15 in a Ø19.1
+  bore. 1.10.0 orbited as soon as there was 1 mm of room, so with the flare
+  the fibers would have pressed several mm into the wall (Ø15 in Ø25: 4 mm
+  orbit).
+- An orbit is now added only with more than 5 mm of radial room (a smaller
+  brush picked for a big bore), and leaves the brush those 5 mm from the wall.
+  The customer can still set any orbit.
+- The same rule in the Find-a-tool notes and the speeds calculator ("circular
+  toolpath" only above 5 mm of radial room).
+
 ## 1.10.0 – 2026-12-19
 - CNC program for main bores above Ø20 mm. Cross-hole brushes stop at Ø20, so
   NOGA uses a surface brush without its sleeve, on a shank (the same method the

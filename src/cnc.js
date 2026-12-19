@@ -40,9 +40,13 @@ function cncShankFor(R, far) {
   return lg ? cncShankParse(lg[0], lg[1]) : sh;
 }
 const CNC_PITCH = 10;           // mm: at most this much stroke per orbit, so the fibers sweep every part of the wall
-/* the orbit for a surface brush that leaves room in the bore: the brush at rest stays 1 mm off the wall,
-   the fibers spread the rest of the way (NOGA: circular toolpath once the radial clearance is 1 mm or more) */
-const cncOrbitDef = (R, main) => { const clr = ((main || 0) - R.dia) / 2; return clr - 1 >= 0.5 ? Math.floor((clr - 1) * 10) / 10 : 0; };
+/* On the bore axis the fibers flare to the wall by themselves. Every tested setup we know works that way
+   (extra-large cross-hole brushes: Ø15 for Ø20–25 bores, Ø20 for Ø25–30, Ø25 for Ø30–35 at 7,000 RPM on the
+   axis; a Ø40 surface brush in a large ID at 2,800 RPM; a spread test where a Ø15 #2000 flares to Ø28.9 at
+   the tips at 6,000 RPM; NOGA's Ø15 in a Ø19.1 bore; sources in the 1.10.1 PR). So: on the axis up to 5 mm of
+   radial room; beyond that (a smaller brush picked for a big bore) an orbit that leaves the same 5 mm. */
+const CNC_FLARE = 5;
+const cncOrbitDef = (R, main) => { const clr = ((main || 0) - R.dia) / 2; return clr - CNC_FLARE >= 0.5 ? Math.floor((clr - CNC_FLARE) * 10) / 10 : 0; };
 
 function cncMach() { return Object.assign({}, CNC_DEF, store.get('ufg_cnc', {}), APP.cncLinkMach || {}); }
 function cncPart(st) {
@@ -776,7 +780,7 @@ function cncBody(R, st, tab) {
       <div class="cnc-fields">
         ${P.blind ? field('cncBottom', 'Depth of the bore bottom', lenVal(P.bottom), C.whole ? 'From Z0. The stroke ends 1 mm above it' : 'From Z0', lenU(), !(P.bottom > 0)) : ''}
         ${C.whole && !P.blind ? field('cncBlen', 'Through-bore length', lenVal(P.blen), 'From Z0 to where the bore exits. The stroke ends 1 mm before it', lenU(), !(P.blen > 0)) : ''}
-        ${C.sb ? field('cncOrbit', 'Orbit radius', lenVal(C.orbit), clr >= 1 ? `Circular path around the bore axis. Default ${lenOut(cncOrbitDef(R, P.main))} ${lenU()} keeps the brush 1 mm off the wall at rest · 0 = on the axis · max ${lenOut(clr)}` : `The brush fills this bore, so it strokes on the axis (0). Max ${lenOut(Math.max(0, clr))}`).replace('placeholder="—"', `placeholder="${lenVal(cncOrbitDef(R, P.main))}"`) : ''}
+        ${C.sb ? field('cncOrbit', 'Orbit radius', lenVal(C.orbit), clr > CNC_FLARE ? `Circular path around the bore axis. Default ${lenOut(cncOrbitDef(R, P.main))} ${lenU()} leaves the brush ${lenOut(CNC_FLARE)} ${lenU()} from the wall, the room tested brushes fill by flaring · 0 = on the axis · max ${lenOut(clr)}` : `0 = on the bore axis: the fibers flare to the wall by themselves, as in every tested setup (up to ${lenOut(CNC_FLARE)} ${lenU()} of radial room). Max ${lenOut(Math.max(0, clr))}`).replace('placeholder="—"', `placeholder="${lenVal(cncOrbitDef(R, P.main))}"`) : ''}
         <div class="field"><label for="cncStrokes">Strokes per direction</label><div class="cnc-stepper"><button type="button" data-cncstroke="-1" aria-label="One stroke less"${P.strokes <= 1 ? ' disabled' : ''}>−</button><input id="cncStrokes" data-cnc="cncStrokes" type="number" inputmode="numeric" min="1" max="9" step="1" value="${P.strokes}"/><button type="button" data-cncstroke="1" aria-label="One stroke more"${P.strokes >= 9 ? ' disabled' : ''}>+</button></div><span class="hint">${P.strokes > 3 ? '<b>More than NOGA\'s 2–3.</b> ' : 'NOGA: 2–3 each way. '}${P.strokes * 2} strokes in all (CW + CCW)</span></div>
       </div>
 
