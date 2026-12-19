@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.9.4 – 2026-12-19
+- CNC program: the controller can be changed again on noga.com. On the site
+  the guide runs in a sandboxed frame where the browser does not let it save
+  anything, and the choice was read back from that empty storage, so FANUC
+  stayed selected whatever was clicked. Saved choices are now also kept in
+  memory for the visit, so the controller and the machine settings (coolant
+  code, program number, dwell, safe Z) follow every click on the site too.
+
 ## 1.9.3 – 2026-12-16
 - CNC cycle drawing, redrawn in two views:
   - Left, to scale: the part, the brush and the holder in true proportion.
