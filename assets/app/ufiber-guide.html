@@ -1191,7 +1191,7 @@ function finishShank(R, st, size, grit, mat, mode, machine, maxRpm, main, cross)
   const rowS = sfRowOf(st); const SFs = main ? sfShank({ row: rowS, bore: main, grit, mode, size, deep }) : null;
   const sh = SFs && SFs.shank ? SFs.shank : (S.shanks.find(s => deep ? s[2].includes('120') : !s[2].includes('120')) || S.shanks[0]);
   if (sh) R.holders.push({ role: 'Shank', sku: sh[0], desc: `${sh[1]} — ${sh[2]}` });
-  if (SFs && SFs.clearance >= 1) R.notes.push(`The Ø${size} brush leaves about ${SFs.clearance} mm radial clearance in the Ø${main} bore. Use a circular-interpolated or offset toolpath so the fiber tips reach the cross-hole edge.`);
+  if (SFs && SFs.clearance > 5) R.notes.push(`The Ø${size} brush leaves about ${SFs.clearance} mm radial clearance in the Ø${main} bore. Tested setups reach about 5 mm of radial room by flaring alone, on the bore axis (field-proven: a Ø15 brush for Ø20–25 bores, a Ø25 for Ø30–35; a spinning Ø15 #2000 flares to about Ø29 at 6,000 RPM). With more room, run a circular toolpath so the fiber tips reach the cross-hole edge.`);
   const row = sfRowOf(st); R.sfRow = row.id;
   let rpm = sfSurface({ row, dia: size, grit, mode, inBore: true }).rpm;
   if (isLathe(machine)) rpm = liveToolSpeed(R, machine, maxRpm, rpm, `The Ø${size} surface brush on a shank`);
@@ -1877,7 +1877,7 @@ function sfShank({ row, bore, grit, mode = 'deburr', worn = false, maxRpm = null
   const clr = (bore - pick) / 2;
   Object.assign(out, { size: pick, fits, rpm: s.rpm, rpmRange: s.rpmRange, rpmMax: s.rpmMax, newRpm: s.rpm, feedRange: pol ? C.feedP : C.feedD, passes: pol ? C.passP : C.passD, shank, shanks, clearance: +clr.toFixed(1) });
   out.feed = out.feedRange[0];
-  if (clr >= 1) out.notes.push(`The Ø${pick} brush leaves about ${out.clearance} mm radial clearance in a Ø${bore} bore. Use a circular-interpolated or offset toolpath so the fiber tips reach the cross-hole edge on the bore wall.`);
+  if (clr > 5) out.notes.push(`The Ø${pick} brush leaves about ${out.clearance} mm radial clearance in a Ø${bore} bore. Tested setups reach about 5 mm of radial room by flaring alone, on the bore axis (field-proven: a Ø15 brush for Ø20–25 bores, a Ø25 for Ø30–35; a spinning Ø15 #2000 flares to about Ø29 at 6,000 RPM). With more room, run a circular toolpath so the fiber tips reach the cross-hole edge.`);
   if (pick === 15) out.notes.push(sfSpread15Note(out.rpm));
   out.notes.push('Insert the brush and start rotation inside the bore; stop rotation before withdrawing. Pass completely across the intersection and don\'t dwell over the cross hole.');
   if (grit < 1000) out.notes.push('NOGA\'s catalogue suggests starting this method at #1200 (it expands more), then #1000 if burrs remain. Your table grit is coarser — fine for heavier burrs.');
@@ -1977,7 +1977,7 @@ const APP = {
   ws: null, rec: null, 
   fx: null, fixCtx: null, parsed: null, cbStep: 0, cbTimer: null,
 };
-const APP_VERSION = '1.10.2';      /* kept in step with the WordPress plugin by build_release.py */
+const APP_VERSION = '1.10.3';      /* kept in step with the WordPress plugin by build_release.py */
 const APP_BUILT = '2026-10-04';
 const newState = () => ({ task: null, feature: null, material: null, sub: null, burr: 'light', dims: {}, machine: { type: 'mc', maxRpm: null, iface: null, coolant: true, uneven: false }, override: {} });
 
@@ -3788,9 +3788,13 @@ function cncShankFor(R, far) {
   return lg ? cncShankParse(lg[0], lg[1]) : sh;
 }
 const CNC_PITCH = 10;           // mm: at most this much stroke per orbit, so the fibers sweep every part of the wall
-/* the orbit for a surface brush that leaves room in the bore: the brush at rest stays 1 mm off the wall,
-   the fibers spread the rest of the way (NOGA: circular toolpath once the radial clearance is 1 mm or more) */
-const cncOrbitDef = (R, main) => { const clr = ((main || 0) - R.dia) / 2; return clr - 1 >= 0.5 ? Math.floor((clr - 1) * 10) / 10 : 0; };
+/* On the bore axis the fibers flare to the wall by themselves. Every tested setup we know works that way
+   (extra-large cross-hole brushes: Ø15 for Ø20–25 bores, Ø20 for Ø25–30, Ø25 for Ø30–35 at 7,000 RPM on the
+   axis; a Ø40 surface brush in a large ID at 2,800 RPM; a spread test where a Ø15 #2000 flares to Ø28.9 at
+   the tips at 6,000 RPM; NOGA's Ø15 in a Ø19.1 bore; sources in PR #11). So: on the axis up to 5 mm of
+   radial room; beyond that (a smaller brush picked for a big bore) an orbit that leaves the same 5 mm. */
+const CNC_FLARE = 5;
+const cncOrbitDef = (R, main) => { const clr = ((main || 0) - R.dia) / 2; return clr - CNC_FLARE >= 0.5 ? Math.floor((clr - CNC_FLARE) * 10) / 10 : 0; };
 
 function cncMach() { return Object.assign({}, CNC_DEF, store.get('ufg_cnc', {}), APP.cncLinkMach || {}); }
 function cncPart(st) {
@@ -4571,7 +4575,7 @@ function cncBody(R, st, tab) {
       <div class="cnc-fields">
         ${P.blind ? field('cncBottom', 'Depth of the bore bottom', lenVal(P.bottom), C.whole ? 'From Z0. The stroke ends 1 mm above it' : 'From Z0', lenU(), !(P.bottom > 0)) : ''}
         ${C.whole && !P.blind ? field('cncBlen', 'Through-bore length', lenVal(P.blen), 'From Z0 to where the bore exits. The stroke ends 1 mm before it', lenU(), !(P.blen > 0)) : ''}
-        ${C.sb ? field('cncOrbit', 'Orbit radius', lenVal(C.orbit), clr >= 1 ? `Circular path around the bore axis. Default ${lenOut(cncOrbitDef(R, P.main))} ${lenU()} keeps the brush 1 mm off the wall at rest · 0 = on the axis · max ${lenOut(clr)}` : `The brush fills this bore, so it strokes on the axis (0). Max ${lenOut(Math.max(0, clr))}`).replace('placeholder="—"', `placeholder="${lenVal(cncOrbitDef(R, P.main))}"`) : ''}
+        ${C.sb ? field('cncOrbit', 'Orbit radius', lenVal(C.orbit), clr > CNC_FLARE ? `Circular path around the bore axis. Default ${lenOut(cncOrbitDef(R, P.main))} ${lenU()} leaves the brush ${lenOut(CNC_FLARE)} ${lenU()} from the wall, the room tested brushes fill by flaring · 0 = on the axis · max ${lenOut(clr)}` : `0 = on the bore axis: the fibers flare to the wall by themselves, as in every tested setup (up to ${lenOut(CNC_FLARE)} ${lenU()} of radial room). Max ${lenOut(Math.max(0, clr))}`).replace('placeholder="—"', `placeholder="${lenVal(cncOrbitDef(R, P.main))}"`) : ''}
         <div class="field"><label for="cncStrokes">Strokes per direction</label><div class="cnc-stepper"><button type="button" data-cncstroke="-1" aria-label="One stroke less"${P.strokes <= 1 ? ' disabled' : ''}>−</button><input id="cncStrokes" data-cnc="cncStrokes" type="number" inputmode="numeric" min="1" max="9" step="1" value="${P.strokes}"/><button type="button" data-cncstroke="1" aria-label="One stroke more"${P.strokes >= 9 ? ' disabled' : ''}>+</button></div><span class="hint">${P.strokes > 3 ? '<b>More than NOGA\'s 2–3.</b> ' : 'NOGA: 2–3 each way. '}${P.strokes * 2} strokes in all (CW + CCW)</span></div>
       </div>
 
@@ -5690,7 +5694,7 @@ function sfView() {
     <div class="readouts" style="margin-top:12px">
       <div class="ro wide"><div class="k">Starting spindle speed</div><div class="v">${fmtN(r.rpm)}<small>RPM</small></div><div class="n">${S.hand ? 'Hand-held range' : 'Range'} ${fmtR(r.rpmRange)} RPM · max ${fmtN(r.rpmMax)}${r.vcRange ? ` · table cutting speed ${r.vcRange[0]}–${r.vcRange[1]} m/min` : ''}</div><div class="gauge">${gauge({ rpm: r.rpm, rpmLo: r.rpmRange[0], rpmHi: r.rpmRange[1], rpmMax: r.rpmMax }, Number(S.maxRpm) || null)}</div></div>
       <div class="ro"><div class="k">Feed</div><div class="v">${r.feed != null ? feedOut(r.feed) + `<small>${feedU()}</small>` : 'By hand'}</div><div class="n">${r.feedRange ? `Table ${fmtFR(r.feedRange)} ${feedU()}` : 'Keep the brush moving'}</div></div>
-      <div class="ro"><div class="k">${esc(r.engLabel)}</div><div class="v">${['crosshole', 'shank'].includes(r.family) ? '5 mm past<small>each side</small>' : engV}</div><div class="n">${r.family === 'shank' ? `Radial clearance ${lenOut(r.clearance)} ${lenU()} — ${r.clearance >= 1 ? 'circular toolpath' : 'brush fills the bore'}` : r.family === 'crosshole' ? 'No depth of cut — the fibers expand into the bore' : r.engRange ? `Table ${fmtLR(r.engRange)} ${lenU()}${r.engMax ? ' · 1.2 mm max' : ''}` : 'Light, controlled contact'}</div></div>
+      <div class="ro"><div class="k">${esc(r.engLabel)}</div><div class="v">${['crosshole', 'shank'].includes(r.family) ? '5 mm past<small>each side</small>' : engV}</div><div class="n">${r.family === 'shank' ? `Radial clearance ${lenOut(r.clearance)} ${lenU()} — ${r.clearance > 5 ? 'circular toolpath' : 'flares to the wall on the bore axis'}` : r.family === 'crosshole' ? 'No depth of cut — the fibers expand into the bore' : r.engRange ? `Table ${fmtLR(r.engRange)} ${lenU()}${r.engMax ? ' · 1.2 mm max' : ''}` : 'Light, controlled contact'}</div></div>
       <div class="ro"><div class="k">Passes</div><div class="v">${esc(String(r.passes).replace('-', '–'))}</div>${r.family === 'crosshole' ? '<div class="n">Pull back and push forward; CW then CCW</div>' : ''}</div>
       <div class="ro txt"><div class="k">Coolant</div><div class="v">${esc(r.cool || '—')}</div></div>
       <div class="ro wide txt"><div class="k">NOGA table grits for this material</div><div class="v" style="font-size:16px">${S.mode === 'polish' ? (S.fam === 'disc' ? tGr.map(g => '#' + g).join(' / ') : row.gP.map(g => '#' + g).join(' → ') + ' final') : (S.fam === 'disc' ? tGr.map(g => '#' + g).join(' / ') : row.gD.list.map(g => '#' + g).join(' / ') + (row.gD.fine ? ` · #${row.gD.fine} for fine burrs` : '') + (row.gD.note ? ` · ${row.gD.note}` : ''))}</div></div>
