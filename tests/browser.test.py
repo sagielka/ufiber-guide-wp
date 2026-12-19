@@ -450,7 +450,7 @@ async def main():
             await page6.goto(link)
             await page6.wait_for_timeout(1900)
             got_code = await page6.locator('#cncCode').inner_text() if await page6.locator('#cncCode').count() else ''
-            ok('the link opens the CNC tab with the same program, on a device with other settings', got_code == sent_code and 'R101' in got_code, got_code[:200])
+            ok('the link opens the CNC tab with the same program, on a device with other settings', got_code == sent_code and 'UF_XDIA' in got_code, got_code[:200])
             ok('no "New" pop-up over a shared program', await page6.locator('.news-pop').count() == 0)
             ok('opening a link does not change the visitor\'s saved controller or units',
                await page6.evaluate("() => localStorage.getItem('ufg_cnc') === null && localStorage.getItem('ufg_units') === null"))
@@ -527,7 +527,7 @@ async def main():
             await page7.add_style_tag(content='#cnArr,#cnBrush,#cnN,#cnW,#cnoBrush,#cnoN,#cnoW,#cnBurr{transition:none!important} .cnc-spin.on{animation:none!important}')
             clash = await page7.evaluate("""() => {
                 const parts = [[3.96, 3.05, 68.58, 'T', 76.2], [3.96, 3.05, 68.58, 'T', 67.06], [3.96, 3.05, 67.06, 'T', 70.79], [3.96, 3.05, 63.5, 'T', 67.06], [3, 1, 6], [12, 8, 90, 'X'], [8, 5, 9, 'X', 20],
-                  [16, 2, 8, 'T', 15], [5, 0.8, 100], [19.5, 13, 12, 'X'], [8, 3, 20, 'T', 27.5], [4, 2.5, 5, 'X', 12], [19.5, 13, 110, 'X', 200], [6, 4, 7, 'T', 300]];
+                  [16, 2, 8, 'T', 15], [5, 0.8, 100], [19.5, 13, 12, 'X'], [8, 3, 20, 'T', 27.5], [4, 2.5, 5, 'X', 12], [19.5, 13, 110, 'X', 200], [6, 4, 7, 'T', 300], [10, 5, 160]];
                 const hit = (a, c, m = 1) => a.left < c.right - m && c.left < a.right - m && a.top < c.bottom - m && c.top < a.bottom - m;
                 const out = new Set();
                 for (const [main, cross, depth, shape = 'T', bottom] of parts) for (const units of ['mm', 'in']) for (const w of [560, 324]) {
@@ -539,8 +539,9 @@ async def main():
                   const svg = box.querySelector('svg'), sb = svg.getBoundingClientRect(), tag = `${main}/${cross}/${depth}${shape === 'X' ? ' X' : ''}${bottom ? ' blind ' + bottom : ''} ${units} ${w}px`;
                   if (Math.abs(sb.width / +svg.getAttribute('width') - 1) > .02) out.add(`${tag}: scaled`);
                   // left view to scale: fibers against the brush length out of the collet, as in the catalogue
-                  const C = APP.cncSimC.C, g = APP.cncSimC.geo, nut = svg.querySelector('#cnoBrush rect:nth-of-type(2)').getBBox(), fib = svg.querySelector('#cnoN path').getBBox();
-                  const want = Math.min(cncFibL(C.R), C.L - 30) / (C.L - 30), got = fib.height / -(nut.y + nut.height);
+                  const C = APP.cncSimC.C, g = APP.cncSimC.geo, shank = svg.querySelector('#cnoBrush rect[fill="#9aa2a9"]').getBBox(), fib = svg.querySelector('#cnoN path').getBBox();
+                  const want = Math.min(cncFibL(C.R), C.L - 30) / (C.L - 30), got = fib.height / -shank.y;
+                  if (C.holder && !svg.querySelector('#cnoBrush rect[fill="#7d868d"]')) out.add(`${tag}: long holder not drawn`);
                   if (Math.abs(got / want - 1) > .02) out.add(`${tag}: brush not to scale (${got.toFixed(3)} for ${want.toFixed(3)})`);
                   const dl = +svg.querySelector('clipPath#cnClipD rect').getAttribute('x');
                   APP.cncSimC.F.forEach((f, k) => {
@@ -561,7 +562,7 @@ async def main():
                 }
                 APP.units = 'mm'; return [...out];
             }""")
-            ok('CNC drawing: brush to scale; no label covers another, a dimension line or the rotation arrow; none leaves the drawing (14 parts, mm and inch, wide and phone, every frame)', not clash, clash[:4])
+            ok('CNC drawing: brush to scale; no label covers another, a dimension line or the rotation arrow; none leaves the drawing (15 parts, one on a long holder, mm and inch, wide and phone, every frame)', not clash, clash[:4])
 
             # --- on noga.com the guide runs in a sandboxed iframe with no storage (localStorage throws) ---
             page9 = await ctx.new_page()
