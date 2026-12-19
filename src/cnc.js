@@ -16,7 +16,7 @@
 
 const CNC_CTRL = {
   FANUC: { name: 'FANUC', sub: 'Macro B · #vars · M99', ext: 'nc' },
-  SINUMERIK: { name: 'SINUMERIK 840D', sub: 'R-params · RET', ext: 'SPF' },
+  SINUMERIK: { name: 'SINUMERIK 840D', sub: 'local DEF variables · RET', ext: 'SPF' },
   OKUMA: { name: 'OKUMA OSP', sub: 'VC-vars · RTS', ext: 'SSB' },
   MAZAK: { name: 'MAZAK EIA/ISO', sub: '#vars · M99', ext: 'nc' },
 };
@@ -171,7 +171,7 @@ function cncNums(C) {
     ],
     safety: [
       'VERIFY all data. Dry run with the brush STOPPED first',
-      'Stop at once on vibration. Not for threaded or off-center bores',
+      'Stop at once on vibration. Brush on the bore axis - threaded bore: check the threads on the first part',
       'Burrs remain: add strokes, not stroke length - or raise RPM in 1000 steps to the max',
     ],
   };
@@ -290,7 +290,7 @@ ${N.cool ? 'M09                       (Coolant OFF)\n' : ''}M99
 %`;
 }
 
-function cncSinumerik(C) {
+function cncSinumerikR(C) {
   const N = cncNums(C), orb = C.orbit > 0, sb = C.sb, P = C.P;
   const chk = (cond, msg) => `IF ${cond}\n  MSG("${msg}")\n  M0\n  M30\nENDIF`;
   const dir = (m, g, first) => orb ? `${m} S=R103                 ; ${first ? 'Step 2 - start CW only inside the bore' : 'Step 6 - the same CCW'}
@@ -393,6 +393,27 @@ ${dir('M4', 'G3', false)}
 G1 Z${N.top} F=R106             ; Step 8 - withdraw while STOPPED
 G0 Z=R107
 ${N.cool ? 'M9                        ; Coolant OFF\n' : ''}RET`;
+}
+
+/* SINUMERIK: named local variables (DEF REAL) instead of R-parameters. R-parameters are shared by every program in the
+   channel, and the number of them depends on the machine data, so R100+ may not exist or may hold the shop's own values. */
+const CNC_SIN_VARS = { 100: 'UF_DEPTH', 101: 'UF_XDIA', 102: 'UF_CLEAR', 103: 'UF_RPM', 104: 'UF_FEED', 105: 'UF_STROKES', 106: 'UF_FIN',
+  107: 'UF_SAFEZ', 108: 'UF_DWELL', 109: 'UF_MAXRPM', 110: 'UF_BOTTOM', 111: 'UF_BRUSHL', 112: 'UF_BORE', 113: 'UF_BOTH', 114: 'UF_GRIP',
+  115: 'UF_ORBIT', 116: 'UF_TURNS', 117: 'UF_BRUSHD', 118: 'UF_WHOLE', 119: 'UF_FIBER', 120: 'UF_FAR', 121: 'UF_NEAR', 122: 'UF_ZTURN',
+  124: 'UF_BORELEN', 125: 'UF_HOLDER', 130: 'UF_I', 131: 'UF_J' };
+function cncSinumerik(C) {
+  const used = new Set(), name = (_, k) => (used.add(+k), CNC_SIN_VARS[k]), w = 10;
+  const out = cncSinumerikR(C).split('\n').map(l => {   // only the code part of a line: comments keep their text and column
+    const c = l.indexOf(';'), code = c < 0 ? l : l.slice(0, c), rest = c < 0 ? '' : l.slice(c);
+    const nc = code.replace(/^R(1\d\d) = /, (_, k) => (used.add(+k), CNC_SIN_VARS[k].padEnd(w) + ' = ')).replace(/\bR(1\d\d)\b/g, name);
+    if (!rest || !code.trim()) return nc + rest;
+    const t = nc.trimEnd(), col = code.length + 7;
+    return (t.length < col ? t.padEnd(col) : t + ' ') + rest;
+  }).join('\n');
+  const vars = Object.keys(CNC_SIN_VARS).filter(k => used.has(+k)).map(k => CNC_SIN_VARS[k]);
+  const defs = [];
+  for (let i = 0; i < vars.length; i += 7) defs.push('DEF REAL ' + vars.slice(i, i + 7).join(', '));
+  return out.replace('\n; --- PARAMETERS ---\n', `\n; --- LOCAL VARIABLES (this program only - no R-parameters used) ---\n${defs.join('\n')}\n\n; --- PARAMETERS ---\n`);
 }
 
 function cncOkuma(C) {
@@ -593,7 +614,9 @@ function cncSimGeo(C, Wpx) {
   const L2 = C.L, E = L2 - CNC_GRIP, Lf = Math.min(cncFibL(R), E), ds = SH ? SH.ds : (CROSS[R.dia]?.ds || 6);
   const nutD = (SH ? SH.c : ds) <= 7 ? 19 : 34, nutH = 18;   // the collet nut (ER11 / ER20 class)
   const hw = P.main / 2 + Math.max(5, P.main * .6);
-  const zTop = Math.min(near, 0) - E - nutH - 8, zBot = (P.blind ? Math.max(P.bottom, far) : Math.max(far, P.depth + P.cross / 2)) + 8;
+  // a long slim holder: from the shank up out of the bore (15 mm above the face at the far point), the collet nut above it
+  const Ls = C.holder ? C.holder.entry + 15 : 0, noseD = C.holder ? C.holder.nose : 0;
+  const zTop = Math.min(near, 0) - E - Ls - nutH - 8, zBot = (P.blind ? Math.max(P.bottom, far) : Math.max(far, P.depth + P.cross / 2)) + 8;
   // the detail needs its labels, the stroke bracket and a bore of at least 30 px; the to-scale view gets the rest
   const room = W - 10 - (leftW + 12 + 30 + rightW + 4);
   const arrW = tw('CCW', 1), WoMax = Math.max(70, Math.min(room, narrow ? 96 : Math.round(Math.min(190, W * .34))));
@@ -617,7 +640,7 @@ function cncSimGeo(C, Wpx) {
   const safeOut = Math.min(Math.max(C.M.safeZ || 10, 3), 15);
   return { W, fs, k, narrow, bad, labs, stroke, xs, lh, xD0, xD1, yD0, yD1, Hz, sz, sx, hb, cx, zT, zB, bottomIn,
     yc: yz(P.depth), yNear: yz(near), yFar: yz(far), yBot: P.blind && bottomIn ? yz(P.bottom) : null, ch: Math.max(4, P.cross * sz / 2),
-    Wo, so, xo, yo, hw, E, Lf, ds, nutD, nutH, zBot,
+    Wo, so, xo, yo, hw, E, Lf, ds, nutD, nutH, zBot, Ls, noseD,
     tip: { out: yo(-safeOut), far: yo(far), near: yo(near) }, tipD: { out: yD0 - 14, far: yz(far), near: yz(near) },
     H: Math.round(yD1 + below + 10 + fs + 8) };
 }
@@ -640,14 +663,16 @@ function cncSimSvg(C, g) {
   // the brush, its holder and the rotation arrow: tip at 0
   const E = g.E * so, Lf = g.Lf * so, sh = Math.max(2, g.ds * so), fd = Math.max(2, R.dia * so), fw = Math.max(fd, bw - 1), nD = g.nutD * so, nH = g.nutH * so;
   const oFib = (w0, w1) => `<path d="M${(-w0 / 2).toFixed(1)} ${(-Lf).toFixed(1)}L${(w0 / 2).toFixed(1)} ${(-Lf).toFixed(1)}L${(w1 / 2).toFixed(1)} 0L${(-w1 / 2).toFixed(1)} 0z" fill="${hex}"/>`;
-  const ny = -E - nH * .85, rx = nD / 2 + 4, ry = Math.max(3.5, nD * .12);   // high on the nut: clear of the part even when the holder comes close
+  const Ls = g.Ls * so, nose = Math.max(sh + 1, Math.min(g.noseD * so, bw - 1)), Eh = E + Ls;   // Eh: from the tip to the collet nut
+  const ny = -Eh - nH * .85, rx = nD / 2 + 4, ry = Math.max(3.5, nD * .12);   // high on the nut: clear of the part even when the holder comes close
   const pt = a => `${(rx * Math.cos(a * Math.PI / 180)).toFixed(1)} ${(ny + ry * Math.sin(a * Math.PI / 180)).toFixed(1)}`;
   // seen from the spindle M03 is clockwise, so from the front the near side of the brush moves to the left
   const arc = kk => `<path d="M${pt(180)} A${rx} ${ry} 0 0 1 ${pt(0)}" fill="none" stroke="var(--ink-3)" stroke-width="1.2" stroke-dasharray="2 3"/>` +
     `<path d="M${pt(kk > 0 ? 0 : 180)} A${rx} ${ry} 0 0 ${kk > 0 ? 1 : 0} ${pt(kk > 0 ? 150 : 30)}" fill="none" stroke="var(--accent)" stroke-width="2.4" marker-end="url(#cnB)"/>`;
   const oBrush = `<g id="cnoBrush" style="transform:translate(${xo.toFixed(1)}px,${g.tip.far.toFixed(1)}px);transition:transform .9s ease-in-out">
-      <rect x="${(-nD * .75).toFixed(1)}" y="${(-E - nH - 400).toFixed(1)}" width="${(nD * 1.5).toFixed(1)}" height="400" fill="#8a939a"/>
-      <rect x="${(-nD / 2).toFixed(1)}" y="${(-E - nH).toFixed(1)}" width="${nD.toFixed(1)}" height="${nH.toFixed(1)}" rx="2" fill="#6b747c"/>
+      <rect x="${(-nD * .75).toFixed(1)}" y="${(-Eh - nH - 400).toFixed(1)}" width="${(nD * 1.5).toFixed(1)}" height="400" fill="#8a939a"/>
+      <rect x="${(-nD / 2).toFixed(1)}" y="${(-Eh - nH).toFixed(1)}" width="${nD.toFixed(1)}" height="${nH.toFixed(1)}" rx="2" fill="#6b747c"/>${Ls ? `
+      <rect x="${(-nose / 2).toFixed(1)}" y="${(-Eh).toFixed(1)}" width="${nose.toFixed(1)}" height="${(Ls + .5).toFixed(1)}" fill="#7d868d"/>` : ''}
       <rect x="${(-sh / 2).toFixed(1)}" y="${(-E).toFixed(1)}" width="${sh.toFixed(1)}" height="${(E - Lf + .5).toFixed(1)}" fill="#9aa2a9"/>
       <g id="cnoN" style="transition:opacity .35s">${oFib(fd, fd)}</g><g id="cnoW" style="transition:opacity .35s;opacity:0">${oFib(fd, fw)}</g>
       <g id="cnArr" style="transition:opacity .35s;opacity:0" aria-hidden="true"><g id="cnArrCW">${arc(1)}</g><g id="cnArrCCW" style="display:none">${arc(-1)}</g>
@@ -710,7 +735,7 @@ function cncSimBlock(C) {
   APP.cncSimC = { F, geo, rpm: C.rpm, C, k: 1 };
   return `<div class="cnc-sim" id="cncSim">
     <div class="cnc-sim-svg">${cncSimSvg(C, geo)}</div>
-    <div class="cnc-sim-note"><b>Left, to scale:</b> your part and the Ø${C.R.dia} mm ${C.sb ? `surface brush on its ${lenOut(C.shank.L)} ${lenU()} shank, ${lenOut(geo.Lf)} ${lenU()} of fibers` : `brush, ${lenOut(geo.Lf)} ${lenU()} of fibers and ${lenOut(C.L)} ${lenU()} overall`}, ${lenOut(CNC_GRIP)} ${lenU()} of it in the collet. <b>Right:</b> the stroke zone, zoomed${C.orbit > 0 ? `. The brush orbits ${lenOut(C.orbit)} ${lenU()} around the bore axis, so it shows on one side, then the other` : ''}.</div>
+    <div class="cnc-sim-note"><b>Left, to scale:</b> your part and the Ø${C.R.dia} mm ${C.sb ? `surface brush on its ${lenOut(C.shank.L)} ${lenU()} shank, ${lenOut(geo.Lf)} ${lenU()} of fibers` : `brush, ${lenOut(geo.Lf)} ${lenU()} of fibers and ${lenOut(C.L)} ${lenU()} overall`}, ${lenOut(CNC_GRIP)} ${lenU()} of it in the collet${C.holder ? `, on a long slim holder (nose under Ø${lenOut(C.holder.nose)} ${lenU()}) that enters the bore up to ${lenOut(Math.ceil(C.holder.entry))} ${lenU()}` : ''}. <b>Right:</b> the stroke zone, zoomed${C.orbit > 0 ? `. The brush orbits ${lenOut(C.orbit)} ${lenU()} around the bore axis, so it shows on one side, then the other` : ''}.</div>
     <div class="cnc-sim-bar"><button type="button" class="btn small" id="cncSimPlay">${I.play} Play the cycle</button><div class="cnc-sim-cap" id="cncSimCap" aria-live="polite">${esc(F[1].cap)}</div></div>
     <div class="cnc-sim-prog" aria-hidden="true"><i id="cncSimBar" style="width:0"></i></div>
   </div>`;
@@ -970,8 +995,8 @@ function cncNews(now = Date.now()) {
   d.innerHTML = `${img ? `<div class="news-img"><img src="data:image/jpeg;base64,${img}" alt="UFIBER cross-hole brush" width="600" height="400"><div class="news-tag">New</div></div>` : '<div class="news-tag">New</div>'}
     <h2 id="newsT">Ready-to-load CNC programs</h2>
     <p>Deburring a cross hole? Get the program for your controller: <b>FANUC, SINUMERIK, OKUMA or MAZAK</b>. Enter the material and the bore. The UFIBER Guide picks the brush and puts NOGA's speed and feed in the program.</p>
-    <pre class="news-code" aria-hidden="true">G01 Z=-27. F1000  (insert, brush stopped)
-S7500 M03         (start inside the bore)
+    <pre class="news-code" aria-hidden="true">G01 Z-27. F1000   (insert, brush stopped)
+S8500 M03         (start inside the bore)
 ... 2 strokes CW, 2 strokes CCW
 M05               (stop, then withdraw)</pre>
     <div class="row" style="gap:8px;margin-top:14px"><button type="button" class="btn primary" data-news="go">Try it ${I.arrow}</button><button type="button" class="btn" data-news="close">Not now</button></div>

@@ -29,7 +29,18 @@ function toJs(expr) {
 function run(code, ctrl) {
   const v = {}, ev = e => Function('v', 'return (' + toJs(e) + ')')(v);
   const sin = ctrl === 'SINUMERIK';
-  const lines = code.split('\n').map(l => (sin ? l.replace(/;.*$/, '') : l.replace(/\([^)]*\)/g, '')).trim()).filter(l => l && l !== '%');
+  let lines = code.split('\n').map(l => (sin ? l.replace(/;.*$/, '') : l.replace(/\([^)]*\)/g, '')).trim()).filter(l => l && l !== '%');
+  if (sin) {   // SINUMERIK: DEF REAL local variables, declared before any other block; mapped to numbered cells here
+    const idx = {}; let n = 0, body = false;
+    lines = lines.filter(l => {
+      const d = l.match(/^DEF REAL (.+)$/);
+      if (!d) { body = true; return true; }
+      if (body) throw 'DEF after the first block: ' + l;
+      d[1].split(',').map(x => x.trim()).forEach(x => { if (!/^[A-Z_][A-Z_][A-Z0-9_]{0,29}$/.test(x) || idx[x] != null) throw 'bad DEF ' + x; idx[x] = 900 + n++; });
+      return false;
+    }).map(l => l.replace(/\bUF_\w+/g, x => { if (idx[x] == null) throw 'not declared: ' + x; return 'R' + idx[x]; }));
+    if (/\bR\d+\b/.test(lines.filter(l => !/MSG\(/.test(l)).join('\n').replace(/\bR9\d\d\b/g, ''))) throw 'R-parameter used';
+  }
   const T = { z: null, x: 0, y: 0, inc: false, spin: 0, S: 0, cool: 0, moves: [], events: [], alarm: null, end: null };
   const labelAt = {}; lines.forEach((l, i) => { const m = l.match(/^N([A-Z0-9]+)\b/); if (m) labelAt[m[1]] = i; });
   const findEnd = (i, open, close) => { let d = 0; for (let j = i; j < lines.length; j++) { if (open.test(lines[j])) d++; if (close.test(lines[j])) { d--; if (d === 0) return j; } } throw 'no end ' + i; };
@@ -58,7 +69,7 @@ function run(code, ctrl) {
     }
     if (l === 'ENDIF' && sin) { i++; continue; }
     if (/^M0?0\b/.test(l) && !sin) { const rl = raw.find(x => x.startsWith(lines[i].split(' ')[0]) && /M00/.test(x)); T.alarm = (rl || '').replace(/.*\(([^)]*)\).*/, '$1'); break; }
-    if ((m = l.match(/^(#|R|VC)(\d+) = (.+)$/))) { v[+m[2]] = ev(m[3]); i++; continue; }
+    if ((m = l.match(/^(#|R|VC)(\d+)\s*=\s*(.+)$/))) { v[+m[2]] = ev(m[3]); i++; continue; }
     if (/^(M99|RET|RTS|M02|M30)$/.test(l)) { T.end = l; break; }
     // machine words
     const w = {}; l.replace(/([A-Z])=?(-?(?:#|R|VC)\d+|-?[\d.]+)/g, (_, k, x) => { w[k] = /^-?[#RV]/.test(x) ? (x[0] === '-' ? -1 : 1) * v[+x.replace(/\D/g, '')] : parseFloat(x); });

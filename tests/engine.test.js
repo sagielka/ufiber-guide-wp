@@ -740,7 +740,9 @@ We are facing horizontal and vertical line mark on chamfer of 0.17 x45.`;
   const prog = k => { C.M.ctrl = k; return E.cncProgram(C); };
   const f = prog('FANUC'), s = prog('SINUMERIK'), o = prog('OKUMA'), m = prog('MAZAK');
   ok('FANUC: inserts stopped, CW then CCW, stops before leaving, M99', /G01 Z#120 F#106[\s\S]*M03 S#103[\s\S]*M05[\s\S]*M04 S#103[\s\S]*M05[\s\S]*G01 Z1\. F#106[\s\S]*M99/.test(f));
-  ok('SINUMERIK: R-params, WHILE loops and RET', /R105 = 2 /.test(s) && (s.match(/WHILE R130 < R105/g) || []).length === 2 && /RET$/.test(s));
+  ok('SINUMERIK: local DEF variables (no R-parameters), WHILE loops and RET', /UF_STROKES = 2 /.test(s) && (s.match(/WHILE UF_I < UF_STROKES/g) || []).length === 2 && /RET$/.test(s)
+    && /^DEF REAL UF_DEPTH, /m.test(s) && !/^[^;]*\bR\d+\b/m.test(s.split('\n').filter(l => !/MSG\(/.test(l)).join('\n')));
+  ok('SINUMERIK: every DEF comes before the first block', (() => { const L = s.split('\n').map(l => l.replace(/;.*/, '').trim()).filter(Boolean); const d = L.findIndex(l => !/^DEF /.test(l)); return d > 0 && L.slice(d).every(l => !/^DEF /.test(l)); })());
   ok('OKUMA: VC-vars, label loops and RTS', /IF \[VC130 LT VC105\] NLP1/.test(o) && /IF \[VC130 LT VC105\] NLP2/.test(o) && /RTS$/.test(o));
   ok('MAZAK says EIA mode', /EIA mode, not MAZATROL/.test(m));
   ok('no comment in any dialect nests brackets', [f, m, o].every(t => t.split('\n').every(l => !/\([^)]*\(/.test(l))));

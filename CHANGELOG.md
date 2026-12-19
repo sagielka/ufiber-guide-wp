@@ -9,8 +9,26 @@
   1 mm above the bottom of a blind bore). Refused only if the cross hole starts
   less than 2 mm below the entrance. The page shows a note, the program header
   says so, and all four controllers check it (alarm 2, "CROSS HOLE TOO CLOSE TO
-  THE ENTRANCE"). Found by running real cross-hole cases (NOGA field trials,
-  XEBEC and noga.com case studies) through the program.
+  THE ENTRANCE"). Found by running real cross-hole cases (NOGA field trials
+  and published case studies) through the program.
+- Cross-hole speeds: the starting RPM of the cross-hole brushes is raised to
+  the range real jobs run at (Ø1.5 9000–11000, Ø3 8000–10000, Ø5 8500–10000,
+  Ø7 7500–9000, Ø11 6500–8000). The material and grit corrections are the same.
+- CNC program: deep cross holes. When the brush is too short for the depth,
+  the page no longer refuses the job if the main bore leaves room for a holder
+  to follow the shank in: it warns "Long holder needed" (how far the holder
+  enters the bore, and its nose diameter), the program header says so, the
+  reach check in all four controllers allows for it, and the drawing shows the
+  slim holder in the bore. The job is refused only when the bore is too narrow
+  for a holder.
+- SINUMERIK: the program now uses its own local variables (DEF REAL UF_DEPTH,
+  UF_RPM, ...) instead of R100–R131. R-parameters are shared by every program on
+  the machine and some machines have fewer than 100 of them, so the program
+  could overwrite the shop's values or stop with an alarm.
+- The safety line in every program no longer says "not for threaded bores"
+  (UFIBER deburrs threaded ports): it says to keep the brush on the bore axis
+  and to check the threads on the first part.
+- The "New" pop-up's code sample uses FANUC syntax and the current speed.
 
 ## 1.10.1 – 2026-12-19
 - CNC program: the controller can be changed again on noga.com. On the site
