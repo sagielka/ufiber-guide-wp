@@ -114,6 +114,11 @@ function cncContext(R, st) {
   const orbit = sb ? (P.orbit != null && P.orbit >= 0 ? P.orbit : cncOrbitDef(R, P.main)) : 0;
   const turns = orbit > 0 ? Math.max(1, Math.ceil((far - near) / CNC_PITCH - 1e-9)) : 0;
   const shank = sb ? cncShankFor(R, far) : null, L = sb ? fib + shank.L : cncLen(R.dia, R.grit.grit);
+  // A deep cross hole (deeper than the brush reaches below the 30 mm grip): a long slim holder or extension
+  // follows the brush into the bore. Its nose has to be at least 1 mm under the bore and 1 mm per side over
+  // the shank. The program then allows exactly that much holder in the bore.
+  const ds = sb ? 0 : (CROSS[R.dia]?.ds || 3), over = far - (L - CNC_GRIP);
+  const holder = !sb && !need.length && over > 0 && P.main - 1 >= ds + 2 ? { entry: Math.ceil(over), nose: P.main - 1 } : null;
   if (!need.length) {
     if (rpm > max) errs.push(`${fmtN(rpm)} RPM is above the ${fmtN(max)} RPM maximum of this brush.`);
     if (st.machine?.maxRpm && rpm > st.machine.maxRpm) errs.push(`${fmtN(rpm)} RPM is above your spindle's ${fmtN(st.machine.maxRpm)} RPM.`);
@@ -126,12 +131,12 @@ function cncContext(R, st) {
       else if (orbit + R.dia / 2 > P.main / 2 + 1e-9) errs.push(`At an orbit radius of ${lenOut(orbit)} ${lenU()} the Ø${lenOut(R.dia)} ${lenU()} brush would press into the wall of the Ø${lenOut(P.main)} ${lenU()} bore before it turns. The largest orbit is ${lenOut((P.main - R.dia) / 2)} ${lenU()}.`);
       else if (mb && P.main < mb) errs.push(`NOGA uses the Ø${R.dia} surface brush in bores from Ø${lenOut(mb)} ${lenU()} (#${R.grit.grit}). Pick a smaller brush for this bore.`);
     }
-    if (far > L - CNC_GRIP) errs.push(sb ? `The tip has to reach ${lenOut(far)} ${lenU()}, but the Ø${R.dia} brush on the ${shank.sku} shank (${lenOut(L)} ${lenU()} with its fibers) leaves only ${lenOut(L - CNC_GRIP)} ${lenU()} below the 30 mm grip. Ask NOGA about a longer shank.`
-      : `The tip has to reach ${lenOut(far)} ${lenU()}, but this ${lenOut(L)} ${lenU()} brush leaves only ${lenOut(L - CNC_GRIP)} ${lenU()} below the 30 mm grip. Ask NOGA about the long version.`);
+    if (far > L - CNC_GRIP && sb) errs.push(`The tip has to reach ${lenOut(far)} ${lenU()}, but the Ø${R.dia} brush on the ${shank.sku} shank (${lenOut(L)} ${lenU()} with its fibers) leaves only ${lenOut(L - CNC_GRIP)} ${lenU()} below the 30 mm grip. Ask NOGA about a longer shank.`);
+    else if (far > L - CNC_GRIP && !holder) errs.push(`The tip has to reach ${lenOut(far)} ${lenU()}, but this ${lenOut(L)} ${lenU()} brush leaves only ${lenOut(L - CNC_GRIP)} ${lenU()} below the 30 mm grip, and the Ø${lenOut(P.main)} ${lenU()} bore is too narrow for a holder to follow the Ø${lenOut(ds)} ${lenU()} shank in. Ask NOGA about the long version.`);
     if (P.cross >= P.main) errs.push('The cross hole must be smaller than the main bore.');
     else if (P.shape === 'X' && P.cross > 0.7 * P.main) errs.push(`For a hole that crosses on both sides, the cross hole should be at most 70% of the main bore (Ø${lenOut(0.7 * P.main)}).`);
   }
-  return { M, P, R, p, L, max, far, near, far0, near0, short, top, whole, end, fib, sb, shank, orbit, turns, errs, need, wet, rec, rpm, feed, own };
+  return { M, P, R, p, L, max, far, near, far0, near0, short, top, holder, ds, whole, end, fib, sb, shank, orbit, turns, errs, need, wet, rec, rpm, feed, own };
 }
 
 /* numbers in the program: mm, or inch when the guide is set to inches (the machine must then be in G20 / G70) */
@@ -145,7 +150,7 @@ function cncNums(C) {
     unit: isIn() ? 'INCH' : 'MM', len, feed, int,
     depth: len(P.depth), cross: len(P.cross), clear: len(CNC_CLEAR), rpm: int(rpm), fd: feed(fdv), strokes: int(P.strokes),
     entry: feed(M.entry), safe: len(M.safeZ), dwell: n(M.dwell, 1), max: int(C.max), bottom: P.blind ? len(P.bottom) : '0', L: len(C.L),
-    main: len(P.main), shape: P.shape === 'X' ? '1' : '0', grip: len(CNC_GRIP), face: len(CNC_FACE), one: len(1), top: len(1),
+    main: len(P.main), shape: P.shape === 'X' ? '1' : '0', grip: len(CNC_GRIP), face: len(CNC_FACE), hold: len(C.holder ? C.holder.entry : 0), nose: t(C.holder ? C.holder.nose : 0), one: len(1), top: len(1),
     orbit: len(C.orbit), turns: int(C.turns), sdia: len(R.dia), fib: len(C.fib), fib2: len(2), blen: len(P.blen || 0),
     title: C.sb ? 'UFIBER CROSS-HOLE DEBURRING - SURFACE BRUSH ON SHANK' : 'UFIBER CROSS-HOLE DEBURRING',
     eps: isIn() ? '0.0003' : '0.002',   // rounding slack: the page checks the exact sizes and blocks the program first
@@ -156,6 +161,7 @@ function cncNums(C) {
       `Main bore D${t(P.main)} - cross hole D${t(P.cross)} at Z-${t(P.depth)} - ${P.shape === 'X' ? 'crosses both sides' : 'T-hole'}${P.blind ? ` - blind bore, bottom Z-${t(P.bottom)}` : C.whole ? ` - through bore ${t(P.blen)} long` : ''}`,
       ...(C.short ? ['Cross hole near the bottom - the stroke ends 1 mm above the bottom - NOGA practice'] : []),
       ...(C.top && !C.whole ? [`Cross hole near the entrance - the stroke turns back ${t(CNC_FACE)} ${isIn() ? 'in' : 'mm'} inside the bore`] : []),
+      ...(C.holder ? [`LONG HOLDER NEEDED: it enters the bore up to ${t(C.holder.entry)} ${isIn() ? 'in' : 'mm'} - nose under D${t(C.holder.nose)} - check its clearance`] : []),
       ...(C.whole ? [`WHOLE MAIN BORE: tip from Z-${t(C.near)} (all fibers inside the bore) to Z-${t(C.far)} (1 mm before the bore ${P.blind ? 'bottom' : 'exit'})`] : []),
       ...(C.orbit > 0 ? [`Orbit R${t(C.orbit)} around the bore axis - ${int(C.turns)} helical turns per stroke - brush edge ${t(P.main / 2 - C.orbit - R.dia / 2)} ${isIn() ? "in" : "mm"} off the wall at rest, the fibers spread to it`] : C.sb ? ['Strokes on the bore axis - the brush fills the bore'] : []),
       `${C.own ? 'Customer values' : 'UFIBER speeds calculator'}: ${int(rpm)} RPM - F${tf(fdv)} - stroke ${t(C.far - C.near)} - ${int(P.strokes)} strokes per direction - CW then CCW`,
@@ -230,7 +236,8 @@ ${N.safety.slice(1).map(h => `(${h})`).join('\n')}
 #112 = ${N.main.padEnd(10)}(Main bore diameter)
 #113 = ${N.shape.padEnd(10)}(0 = T-hole / 1 = cross hole on both sides)
 #114 = ${N.grip.padEnd(10)}(Minimum shank grip)
-${orb ? `#115 = ${N.orbit.padEnd(10)}(Orbit radius around the bore axis)
+${C.holder ? `#125 = ${N.hold.padEnd(10)}(Long slim holder: how far it may enter the bore)
+` : ''}${orb ? `#115 = ${N.orbit.padEnd(10)}(Orbit radius around the bore axis)
 #116 = ${N.turns.padEnd(10)}(Helical turns per stroke)
 ` : ''}${sb ? `#117 = ${N.sdia.padEnd(10)}(Brush diameter at rest)
 ` : ''}${C.whole ? `#118 = 1         (1 = whole main bore / 0 = cross-hole zone only)
@@ -257,7 +264,7 @@ N7
 IF [#103 GT #109] THEN #3000 = 1 (RPM ABOVE BRUSH MAXIMUM)
 IF [[#100 - #101/2] LT [${N.face} - ${N.eps}]] THEN #3000 = 2 (CROSS HOLE TOO CLOSE TO THE ENTRANCE)
 IF [-#120 LT [#100 + #101/2 - ${N.eps}]] THEN #3000 = 3 (BORE END TOO CLOSE TO THE CROSS HOLE)
-IF [-#120 GT [#111 - #114 + ${N.eps}]] THEN #3000 = 4 (REACH LONGER THAN BRUSH - GRIP)
+IF [-#120 GT [#111 - #114${C.holder ? ' + #125' : ''} + ${N.eps}]] THEN #3000 = 4 (REACH LONGER THAN BRUSH - GRIP)
 IF [#101 GE [#112 + ${N.eps}]] THEN #3000 = 5 (CROSS HOLE NOT SMALLER THAN MAIN BORE)
 IF [#113 EQ 0] GOTO 20
 IF [#101 GT [0.7 * #112 + ${N.eps}]] THEN #3000 = 6 (CROSS HOLE OVER 70 PCT OF MAIN BORE)
@@ -339,7 +346,8 @@ R111 = ${N.L.padEnd(10)}; ${sb ? 'Brush fibers + shank length' : 'Brush overall 
 R112 = ${N.main.padEnd(10)}; Main bore diameter
 R113 = ${N.shape.padEnd(10)}; 0 = T-hole / 1 = cross hole on both sides
 R114 = ${N.grip.padEnd(10)}; Minimum shank grip
-${orb ? `R115 = ${N.orbit.padEnd(10)}; Orbit radius around the bore axis
+${C.holder ? `R125 = ${N.hold.padEnd(10)}; Long slim holder: how far it may enter the bore
+` : ''}${orb ? `R115 = ${N.orbit.padEnd(10)}; Orbit radius around the bore axis
 R116 = ${N.turns.padEnd(10)}; Helical turns per stroke
 ` : ''}${sb ? `R117 = ${N.sdia.padEnd(10)}; Brush diameter at rest
 ` : ''}${C.whole ? `R118 = 1         ; 1 = whole main bore / 0 = cross-hole zone only
@@ -366,7 +374,7 @@ ENDIF
 ${chk('R103 > R109', 'RPM ABOVE BRUSH MAXIMUM')}
 ${chk(`R100 - R101/2 < ${N.face} - ${N.eps}`, 'CROSS HOLE TOO CLOSE TO THE ENTRANCE')}
 ${chk(`-R120 < R100 + R101/2 - ${N.eps}`, 'BORE END TOO CLOSE TO THE CROSS HOLE')}
-${chk(`-R120 > R111 - R114 + ${N.eps}`, 'REACH LONGER THAN BRUSH - GRIP')}
+${chk(`-R120 > R111 - R114${C.holder ? ' + R125' : ''} + ${N.eps}`, 'REACH LONGER THAN BRUSH - GRIP')}
 ${chk(`R101 >= R112 + ${N.eps}`, 'CROSS HOLE NOT SMALLER THAN MAIN BORE')}
 ${chk(`(R113 == 1) AND (R101 > 0.7 * R112 + ${N.eps})`, 'CROSS HOLE OVER 70 PCT OF MAIN BORE')}
 ${sb ? chk(`${orb ? 'R115 + ' : ''}R117/2 > R112/2 + ${N.eps}`, `BRUSH${orb ? ' AT THIS ORBIT' : ''} DOES NOT FIT THE BORE`) + '\n' : ''}${orb ? chk('(R115 <= 0) OR (R116 < 1)', 'ORBIT RADIUS OR TURNS NOT VALID') + `
@@ -441,7 +449,8 @@ VC111 = ${N.L.padEnd(10)}(${sb ? 'Brush fibers + shank length' : 'Brush overall 
 VC112 = ${N.main.padEnd(10)}(Main bore diameter)
 VC113 = ${N.shape.padEnd(10)}(0 = T-hole / 1 = cross hole on both sides)
 VC114 = ${N.grip.padEnd(10)}(Minimum shank grip)
-${orb ? `VC115 = ${N.orbit.padEnd(10)}(Orbit radius around the bore axis)
+${C.holder ? `VC125 = ${N.hold.padEnd(10)}(Long slim holder: how far it may enter the bore)
+` : ''}${orb ? `VC115 = ${N.orbit.padEnd(10)}(Orbit radius around the bore axis)
 VC116 = ${N.turns.padEnd(10)}(Helical turns per stroke)
 ` : ''}${sb ? `VC117 = ${N.sdia.padEnd(10)}(Brush diameter at rest)
 ` : ''}${C.whole ? `VC118 = 1         (1 = whole main bore / 0 = cross-hole zone only)
@@ -468,7 +477,7 @@ NCKF
 IF [VC103 GT VC109] NER1
 IF [[VC100 - VC101/2] LT [${N.face} - ${N.eps}]] NER2
 IF [-VC120 LT [VC100 + VC101/2 - ${N.eps}]] NER3
-IF [-VC120 GT [VC111 - VC114 + ${N.eps}]] NER4
+IF [-VC120 GT [VC111 - VC114${C.holder ? ' + VC125' : ''} + ${N.eps}]] NER4
 IF [VC101 GE [VC112 + ${N.eps}]] NER5
 IF [VC113 EQ 0] NCK2
 IF [VC101 GT [0.7 * VC112 + ${N.eps}]] NER6
@@ -819,6 +828,7 @@ function cncBody(R, st, tab) {
       ${ready ? cncSimBlock(C) : ''}
       ${ready && C.short && !C.errs.length ? `<div class="callout note">${I.info}<div><b>Cross hole near the bottom</b>The bore bottom is only ${lenOut(P.bottom - P.depth - P.cross / 2)} ${lenU()} below the cross hole, so the stroke ends 1 mm above the bottom (Z−${lenOut(C.far)}), ${lenOut(C.far - P.depth - P.cross / 2)} ${lenU()} past the cross hole instead of NOGA's usual 5 mm. This is NOGA's practice for a cross hole at the end of a blind bore. Check the bottom depth on the part.</div></div>` : ''}
       ${ready && C.top && !C.whole && !C.errs.length ? `<div class="callout note">${I.info}<div><b>Cross hole near the entrance</b>The cross hole starts only ${lenOut(P.depth - P.cross / 2)} ${lenU()} below the bore entrance, so the stroke turns back ${lenOut(CNC_FACE)} ${lenU()} inside the bore (Z−${lenOut(C.near)}) instead of 5 mm before the cross hole. The turning tip never reaches the entrance. Check the cross-hole depth on the part.</div></div>` : ''}
+      ${ready && C.holder ? `<div class="callout warn">${I.warn}<div><b>Long holder needed</b>The brush tip has to reach Z−${lenOut(C.far)}, but the ${lenOut(C.L)} ${lenU()} brush leaves only ${lenOut(C.L - CNC_GRIP)} ${lenU()} below the 30 mm grip. The holder follows the brush up to ${lenOut(C.holder.entry)} ${lenU()} into the bore. Use a long slim holder or extension for the Ø${lenOut(C.ds)} ${lenU()} shank with a nose under Ø${lenOut(C.holder.nose)} ${lenU()} over that length, and check its clearance in a dry run. NOGA also makes a 190 mm long brush: ask NOGA if it fits your part.</div></div>` : ''}
       ${C.errs.map(e => `<div class="callout warn">${I.warn}<div><b>Fix before running</b>${esc(e)} The program stops with an alarm.</div></div>`).join('')}
       ${ready ? `<pre class="cnc-code" id="cncCode" tabindex="0" aria-label="CNC program">${esc(cncProgram(C))}</pre>
       <div class="row" style="margin-top:10px"><button class="btn primary small" id="cncCopy"${C.errs.length ? ' disabled' : ''}>${I.copy} Copy program</button><button class="btn small" id="cncSave"${C.errs.length ? ' disabled' : ''}>Download ${esc(cncFileName(C))}</button><button class="btn small" id="cncLink" title="A link that opens this program, with the same part, speed, feed and controller">${I.link} Send link</button></div>

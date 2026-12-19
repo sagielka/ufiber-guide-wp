@@ -88,7 +88,7 @@ function run(code, ctrl) {
   return T;
 }
 
-const fails = []; let topRuns = 0, runs = 0, alarmsOk = 0, valid = 0, boundary = 0, shortRuns = 0, sbRuns = 0, orbitRuns = 0, wholeRuns = 0;
+const fails = []; let holderRuns = 0, topRuns = 0, runs = 0, alarmsOk = 0, valid = 0, boundary = 0, shortRuns = 0, sbRuns = 0, orbitRuns = 0, wholeRuns = 0;
 const MAIN_CH = [3, 4, 5, 6, 7.5, 8, 9.5, 11, 12, 14, 16, 19.5], MAIN_SB = [20.5, 22, 25, 27.5, 28, 30, 33, 38, 42, 45, 50, 62, 75, 101, 120];
 /* a job above Ø20: any surface brush that fits (or, rarely, one that does not), and sometimes the customer's own orbit */
 function shankJob(st, R, main) {
@@ -128,7 +128,7 @@ for (let n = 0; n < +(process.env.N || 700); n++) {
     if (T.alarm && !pageErr) { fail('program alarms but the page said OK', { ctrl, units, alarm: T.alarm, P: C.P, rpm: C.rpm }); continue; }
     if (pageErr && !T.alarm) {
       // allowed only at an exact boundary (the page blocks copy and download there anyway)
-      const P = C.P, gaps = [P.blind ? (P.bottom - 1) - (P.depth + P.cross / 2) : 1, C.whole && !P.blind ? (P.blen - 1) - (P.depth + P.cross / 2) : 1, (C.L - 30) - C.far, (P.depth - P.cross / 2) - 2, P.main - P.cross, P.shape === 'X' ? 0.7 * P.main - P.cross : 1, C.max - C.rpm, C.sb ? P.main / 2 - C.orbit - R.dia / 2 : 1];
+      const P = C.P, gaps = [P.blind ? (P.bottom - 1) - (P.depth + P.cross / 2) : 1, C.whole && !P.blind ? (P.blen - 1) - (P.depth + P.cross / 2) : 1, C.sb ? (C.L - 30) - C.far : (P.main - 1) - (C.ds + 2), (P.depth - P.cross / 2) - 2, P.main - P.cross, P.shape === 'X' ? 0.7 * P.main - P.cross : 1, C.max - C.rpm, C.sb ? P.main / 2 - C.orbit - R.dia / 2 : 1];
       if (!gaps.some(g => Math.abs(g) < 0.01)) fail('page error with no program alarm', { ctrl, units, errs: C.errs, P }); else boundary++;
       continue;
     }
@@ -190,7 +190,8 @@ for (let n = 0; n < +(process.env.N || 700); n++) {
     if (T.z < 0) fail('ends inside the part', { ctrl, z: T.z });
     // limits that the page enforces
     if (C.P.blind && C.far > C.P.bottom - 1 + 1e-9) fail('hits bottom', { ctrl });
-    if (C.far > C.L - 30 + 1e-9) fail('reach', { ctrl });
+    if (C.far > C.L - 30 + (C.holder ? C.holder.entry : 0) + 1e-9) fail('reach', { ctrl });
+    if (C.holder) { holderRuns++; if (C.sb || !(C.far > C.L - 30) || !(C.holder.nose >= C.ds + 2 - 1e-9) || C.holder.entry < C.far - (C.L - 30)) fail('long holder', { ctrl, h: C.holder, far: C.far, L: C.L }); }
     if (C.rpm > C.max) fail('rpm > brush max', { ctrl });
     if (T.cool && C.M.cool) fail('coolant left on', { ctrl });
   }
@@ -239,9 +240,10 @@ for (const bad of ['', 'c1', 'c2_M8', 'c1_M8<script>', 'c1_Mabc_C-1_D1e9_Kz_Q-3c
 E.APP.cncLinkMach = null;
 console.log({ links });
 if (!links) fail('no link round trips ran', {});
-console.log({ runs, valid, alarmsOk, boundary, shortRuns, topRuns, sbRuns, orbitRuns, wholeRuns, fails: fails.length });
+console.log({ runs, valid, alarmsOk, boundary, shortRuns, topRuns, holderRuns, sbRuns, orbitRuns, wholeRuns, fails: fails.length });
 if (!shortRuns) fail('no shortened blind-bore strokes ran', {});
 if (!topRuns) fail('no strokes turned back by the entrance ran', {});
+if (!holderRuns) fail('no long-holder programs ran', {});
 if (!sbRuns || !orbitRuns || !wholeRuns) fail('no surface-brush, orbit or whole-bore programs ran', {}); fails.forEach(f => console.log('FAIL ' + f));
 // every safety alarm must be reachable in every controller (6 checks; SINUMERIK and OKUMA report them by text)
 const AKk = Object.keys(globalThis.AK || {});
