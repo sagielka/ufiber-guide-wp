@@ -129,7 +129,11 @@ function cleanGrades(list) {
 
 // NOGA Cross-Hole RPM Advisor constants
 const SF_GRITX = { 150: 1.15, 200: 1.12, 400: 1.08, 600: 1.04, 800: 1, 1000: .98, 1200: .96, 2000: .92, 3000: .88, 6000: .84 };
-const SF_CH_BASE = { 1.5: [8500, 10500], 3: [7500, 9000], 5: [7500, 8000], 7: [6500, 8000], 11: [6500, 8000] };
+/* Base RPM per cross-hole brush (low → high end of its bore range), before the grit factor. NOGA does not publish
+   the RPM Advisor's table; these were raised in 1.10.2 to the range of real successful cross-hole jobs (NOGA's
+   SUS303 manifold 9,000, published cross-hole jobs 7,200–10,800) and the market's published starting speeds
+   (Ø1.5 9,000–11,000 · Ø3 7,000–10,000 · Ø5 8,000–10,000 · Ø7 7,000–9,000 · Ø11 6,000–7,500). */
+const SF_CH_BASE = { 1.5: [9000, 11000], 3: [8000, 10000], 5: [8500, 10000], 7: [7500, 9000], 11: [6500, 8000] };
 const SF_CH_ADVISOR_PILOT = { 1.5: [3.5, 5], 3: [5, 8], 5: [8, 10], 7: [10, 14], 11: [14, 20] };
 const SF_SURF_WIN = { 6: [9000, 12000], 15: [5700, 7200], 25: [5000, 6000], 40: [2700, 3600], 60: [1800, 2400], 100: [1000, 1400] };
 // UFIBER radial disc table (noga.com disc page) by material class
