@@ -776,7 +776,27 @@ We are facing horizontal and vertical line mark on chamfer of 0.17 x45.`;
   ok('CNC tab: Ø8 stainless → UF2550 and a program', /UF2550/.test(h) && /id="cncCode"/.test(h), R.sku);
   ok('CNC tab: program carries the Guide speed and feed (7500 / F250)', /#103 = 7500/.test(h) && /#104 = 250\./.test(h));
   st.dims.main = 25; st.cnc.main = 25;
-  ok('CNC tab: Ø25 bore → no cross-hole program, says why', /No cross-hole brush/.test(E.cncTabInner()) && !/cncCode/.test(E.cncTabInner()));
+  // above Ø20 (Sagi, 19-Dec-2026): the surface brush on a shank, as the app recommends, with an orbit when it leaves room
+  { const h25 = E.cncTabInner(), C = E.cncContext(E.recommend(st), st);
+    ok('CNC tab: Ø25 bore → Ø15 surface brush on the UF5001 shank and a program', /UF1715/.test(h25) && /UF5001/.test(h25) && /id="cncCode"/.test(h25), C.R.sku);
+    eq('CNC tab: Ø15 in Ø25 orbits 4 mm (1 mm off the wall at rest), 2 turns per 13 mm stroke', [C.orbit, C.turns, C.far - C.near], [4, 2, 13]);
+    ok('CNC program: the orbit is a helical G02 (CW) / G03 (CCW) around the axis', /G02 X0 Y0 Z#122 I-#115/.test(h25) && /G03 X0 Y0 Z-#122 I-#115/.test(h25)); }
+  st.dims.main = 30; st.cnc.main = 30; st.override = {};
+  { const h30 = E.cncTabInner(), C = E.cncContext(E.recommend(st), st);
+    ok('CNC tab: Ø30 bore → Ø25 recommended, Ø15 offered', /data-cncdia="25"[^>]*aria-pressed="true"/.test(h30) && /data-cncdia="15"/.test(h30), C.R.dia);
+    eq('CNC tab: Ø25 in Ø30 keeps 1 mm at rest → orbit 1.5', C.orbit, 1.5);
+    st.cnc.orbit = 0; ok('CNC program: orbit 0 → strokes on the axis', !/G02/.test(E.cncProgram(E.cncContext(E.recommend(st), st)))); st.cnc.orbit = null; }
+  st.dims.main = 27.5; st.cnc.main = 27.5; st.override = { family: 'shank', dia: 25, grit: 1200 };
+  ok('CNC tab: Ø25 #1200 in a Ø27.5 bore is below NOGA\'s Ø28 → page error', E.cncContext(E.recommend(st), st).errs.some(e => /from Ø28/.test(e)));
+  st.override = {}; st.dims.main = 25; st.cnc.main = 25;
+  // the whole main bore (Sagi, 19-Dec-2026): from all fibers inside to 1 mm before the bore end
+  st.cnc.zone = 'bore';
+  ok('CNC whole bore, through: asks for the bore length', E.cncContext(E.recommend(st), st).need.includes('blen'));
+  st.cnc.blen = 60;
+  { const C = E.cncContext(E.recommend(st), st); eq('CNC whole bore: Ø15 L50 brush → tip from Z-13.5 (cross-hole start) to Z-59', [C.near, C.far], [13.5, 59]); }
+  st.cnc.depth = 70; st.cnc.blen = 100;
+  { const C = E.cncContext(E.recommend(st), st); eq('CNC whole bore: deep cross hole → near point 52 (fibers + 2), long reach error for the L45 shank', [C.near, C.errs.some(e => /longer shank/.test(e))], [52, true]); }
+  st.cnc.zone = 'x'; st.cnc.depth = 20; st.cnc.blen = null;
   st.dims.main = 8; st.cnc.main = 8; st.cnc.strokes = 3;
   { const C = E.cncContext(E.recommend(st), st), F = E.cncSimFrames(C);
     eq('CNC cycle animation: 3 strokes → 2×3×2 stroke moves + 7 others', F.length, 19);

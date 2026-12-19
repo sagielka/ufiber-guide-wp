@@ -1,12 +1,42 @@
 # Changelog
 
-## 1.9.4 – 2026-12-19
+## 1.10.1 – 2026-12-19
 - CNC program: the controller can be changed again on noga.com. On the site
   the guide runs in a sandboxed frame where the browser does not let it save
   anything, and the choice was read back from that empty storage, so FANUC
   stayed selected whatever was clicked. Saved choices are now also kept in
   memory for the visit, so the controller and the machine settings (coolant
   code, program number, dwell, safe Z) follow every click on the site too.
+
+## 1.10.0 – 2026-12-19
+- CNC program for main bores above Ø20 mm. Cross-hole brushes stop at Ø20, so
+  NOGA uses a surface brush without its sleeve, on a shank (the same method the
+  speeds calculator recommends). The CNC tab used to say "No cross-hole brush"
+  here; it now builds the program, for FANUC, SINUMERIK, OKUMA and MAZAK.
+  - Every surface brush that fits the bore can be picked (Ø15, Ø25, and Ø40,
+    Ø60, Ø100 in larger bores). The largest one is marked as recommended.
+    Speed and feed come from the calculator, the max RPM from the brush.
+  - When the brush leaves 1 mm or more of radial room, the strokes become
+    helical turns around the bore axis (G02 with CW rotation, G03 with CCW),
+    at most 10 mm of stroke per turn. The default orbit keeps the brush 1 mm
+    off the wall at rest, so the fibers spread the rest of the way; the
+    customer can change it (0 = strokes on the axis). The brush is on the
+    axis whenever it is stopped, starts or stops.
+  - The shank is in the program header. The long-reach shank (L120) is
+    used automatically when the tip has to go deeper than the standard one
+    reaches.
+  - New program alarms: brush (at this orbit) does not fit the bore, and
+    orbit radius or turns not valid. "Bore bottom too close" is now "bore end
+    too close", because it also covers a through bore's exit.
+- "Brush works: Cross hole / Whole bore". The whole-bore option polishes or
+  deburrs the full main bore: the stroke runs from where all fibers are inside
+  the bore (or the cross-hole start, if that is higher) to 1 mm before the
+  bottom of a blind bore or the exit of a through bore (new field: bore
+  length). Works with both the cross-hole brush and the surface brush.
+- Send link carries the brush, orbit, whole-bore choice and bore length.
+- Tests: the CNC simulator now also runs surface-brush, orbit and whole-bore
+  programs in all four dialects (helical arcs, G90/G91, nested loops) and
+  checks the orbit never comes closer to the wall than the brush allows.
 
 ## 1.9.3 – 2026-12-16
 - CNC cycle drawing, redrawn in two views:

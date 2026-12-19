@@ -456,6 +456,38 @@ async def main():
                await page6.evaluate("() => localStorage.getItem('ufg_cnc') === null && localStorage.getItem('ufg_units') === null"))
             await ctx2.close()
 
+            # --- CNC above Ø20 (Sagi, 19-Dec-2026): a surface brush on a shank, its own orbit, the whole bore ---
+            page9 = await ctx.new_page()
+            page9.on('pageerror', lambda e: errors.append(str(e)[:120]))
+            await page9.goto(url + '#/cnc')
+            await page9.wait_for_timeout(600)
+            await page9.evaluate("() => { localStorage.removeItem('ufg_cnc'); localStorage.removeItem('ufg_units'); }")
+            await page9.reload(); await page9.wait_for_timeout(600)
+            await page9.fill('#cncMain', '30'); await page9.wait_for_timeout(700)
+            await page9.fill('[data-cnc="cncDepth"]', '30'); await page9.wait_for_timeout(600)
+            await page9.fill('[data-cnc="cncCross"]', '10'); await page9.wait_for_timeout(600)
+            code = await page9.locator('#cncCode').inner_text() if await page9.locator('#cncCode').count() else ''
+            ok('Ø30 bore: a program for the Ø25 surface brush on a shank', 'SURFACE BRUSH ON SHANK' in code and 'UF1725' in code, code[:160])
+            await page9.click('[data-cncdia="15"]'); await page9.wait_for_timeout(500)
+            code = await page9.locator('#cncCode').inner_text()
+            orbit = await page9.locator('[data-cnc="cncOrbit"]').input_value()
+            ok('picking the Ø15 brush: orbit 6.5 mm and helical turns in the program', orbit == '6.5' and 'G02 X0 Y0' in code and 'UF1715' in code, orbit)
+            await page9.click('[data-cncseg="zone"][data-v="bore"]'); await page9.wait_for_timeout(400)
+            await page9.fill('[data-cnc="cncBlen"]', '60'); await page9.wait_for_timeout(700)
+            code = await page9.locator('#cncCode').inner_text() if await page9.locator('#cncCode').count() else ''
+            ok('whole bore: the stroke runs to 1 mm before the exit', 'WHOLE MAIN BORE' in code and 'Z-59' in code, code[:400])
+            await page9.evaluate("() => { const o = copyText; copyText = (t, ...a) => { window.__copied = t; return o(t, ...a); }; }")
+            await page9.click('#cncLink'); await page9.wait_for_timeout(300)
+            link9 = await page9.evaluate("() => window.__copied || ''")
+            ctx3 = await browser.new_context(viewport={'width': 1280, 'height': 1000})
+            await ctx3.route('https://fonts.googleapis.com/**', lambda r: r.abort())
+            page10 = await ctx3.new_page()
+            page10.on('pageerror', lambda e: errors.append(str(e)[:120]))
+            await page10.goto(link9); await page10.wait_for_timeout(1900)
+            got9 = await page10.locator('#cncCode').inner_text() if await page10.locator('#cncCode').count() else ''
+            ok('the link reopens the same surface-brush program (brush, orbit, whole bore)', got9 == code and 'T15' in link9 and 'Y1' in link9, link9)
+            await ctx3.close(); await page9.close()
+
             # --- CNC fields: typing is never undone by a redraw (1.9.3). Sagi typed 2.64 and got 642: the panel was
             #     rebuilt 0.4 s after "2.", which reset the field to "2" with the caret in front. ---
             page8 = await ctx.new_page()
