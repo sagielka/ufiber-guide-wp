@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.10.2 – 2026-12-19
+- CNC program: a cross hole close to the bore entrance. The stroke used to need
+  5 mm before the cross hole, so a cross hole less than 5 mm below the entrance
+  was refused, and one just past 5 mm let the turning tip come up to 0.1 mm from
+  the entrance. Now the turning tip always stays at least 2 mm inside the bore:
+  when the cross hole is closer, the stroke turns back at 2 mm (the same rule as
+  1 mm above the bottom of a blind bore). Refused only if the cross hole starts
+  less than 2 mm below the entrance. The page shows a note, the program header
+  says so, and all four controllers check it (alarm 2, "CROSS HOLE TOO CLOSE TO
+  THE ENTRANCE"). Found by running real cross-hole cases (NOGA field trials,
+  XEBEC and noga.com case studies) through the program.
+
 ## 1.10.1 – 2026-12-19
 - CNC program: the controller can be changed again on noga.com. On the site
   the guide runs in a sandboxed frame where the browser does not let it save

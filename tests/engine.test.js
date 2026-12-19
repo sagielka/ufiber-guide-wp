@@ -746,7 +746,10 @@ We are facing horizontal and vertical line mark on chamfer of 0.17 x45.`;
   ok('no comment in any dialect nests brackets', [f, m, o].every(t => t.split('\n').every(l => !/\([^)]*\(/.test(l))));
   ok('the program carries the RPM and feed of the setup', f.includes(`#103 = ${R.params.rpm} `) && f.includes(`#104 = ${R.params.feed}.`));
   eq('a missing depth asks for it instead of guessing', E.cncContext(...job({ main: 8, cross: 4 })).need, ['depth']);
-  ok('a cross hole too close to the face is refused', E.cncContext(...job({ main: 8, cross: 4, depth: 5 })).errs.length === 1);
+  { const C = E.cncContext(...job({ main: 8, cross: 4, depth: 5 }));
+    ok('a cross hole 3 mm below the entrance: the stroke turns back 2 mm inside the bore', C.top && C.near === 2 && C.far === 12 && !C.errs.length, [C.near, C.errs]);
+    ok('the program says so', /stroke turns back 2 mm inside the bore/.test(E.cncProgram(C))); }
+  ok('a cross hole that starts less than 2 mm below the entrance is refused', E.cncContext(...job({ main: 8, cross: 4, depth: 3.5 })).errs.some(e => /below the bore entrance/.test(e)));
   ok('a cross hole as big as the main bore is refused', E.cncContext(...job({ main: 8, cross: 8, depth: 20 })).errs.some(e => /smaller than the main bore/.test(e)));
   ok('a blind bore with the bottom at the cross hole is refused', E.cncContext(...job({ main: 8, cross: 4, depth: 20 }, { blind: true, bottom: 22.5 })).errs.some(e => /bore bottom/.test(e)));
   { const C = E.cncContext(...job({ main: 8, cross: 4, depth: 20 }, { blind: true, bottom: 26 }));

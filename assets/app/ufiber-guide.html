@@ -1973,7 +1973,7 @@ const APP = {
   ws: null, rec: null, 
   fx: null, fixCtx: null, parsed: null, cbStep: 0, cbTimer: null,
 };
-const APP_VERSION = '1.10.1';      /* kept in step with the WordPress plugin by build_release.py */
+const APP_VERSION = '1.10.2';      /* kept in step with the WordPress plugin by build_release.py */
 const APP_BUILT = '2026-10-04';
 const newState = () => ({ task: null, feature: null, material: null, sub: null, burr: 'light', dims: {}, machine: { type: 'mc', maxRpm: null, iface: null, coolant: true, uneven: false }, override: {} });
 
@@ -3766,6 +3766,7 @@ const CNC_CTRL = {
 const CNC_DEF = { ctrl: 'FANUC', prog: '8101', cool: 'M08', dwell: 2, safeZ: 10, entry: 1000 };
 const CNC_CLEAR = 5;            // mm past each side of the cross hole (NOGA)
 const CNC_GRIP = 30;            // mm of shank in the holder (NOGA)
+const CNC_FACE = 2;             // mm: the turning tip never comes closer to the bore entrance than this
 /* overall length L2 (catalogue 07-26): Ø3–Ø7 are 120 mm long in #1200 and finer */
 const cncLen = (dia, grit) => (CROSS[dia] ? (grit >= 1200 && [3, 5, 7].includes(dia) ? 120 : CROSS[dia].reach) : 120);
 /* where a cross-hole program applies: the cross-hole brush, or above Ø20 the surface brush on a shank
@@ -3847,7 +3848,10 @@ function cncContext(R, st) {
   // The whole main bore (polish or deburr the full length): from where every fiber is inside the bore
   // (fiber length + 2 mm below the face, or the cross-hole start if that is higher) to 1 mm before the bore end.
   const end = P.blind ? P.bottom : P.blen;
-  const near = whole ? Math.min(near0, fib + 2) : near0;
+  // A cross hole close to the bore entrance (mirror of the bottom rule): the stroke turns back 2 mm inside the
+  // bore instead of 5 mm before the cross hole, so the turning tip never reaches the entrance.
+  const near1 = whole ? Math.min(near0, fib + 2) : near0, top = near1 < CNC_FACE;
+  const near = Math.max(CNC_FACE, near1);
   const far = whole ? (end || 0) - 1 : short ? P.bottom - 1 : far0;
   // the orbit (surface brush with room in the bore); 0 = strokes on the bore axis
   const orbit = sb ? (P.orbit != null && P.orbit >= 0 ? P.orbit : cncOrbitDef(R, P.main)) : 0;
@@ -3856,7 +3860,7 @@ function cncContext(R, st) {
   if (!need.length) {
     if (rpm > max) errs.push(`${fmtN(rpm)} RPM is above the ${fmtN(max)} RPM maximum of this brush.`);
     if (st.machine?.maxRpm && rpm > st.machine.maxRpm) errs.push(`${fmtN(rpm)} RPM is above your spindle's ${fmtN(st.machine.maxRpm)} RPM.`);
-    if (near <= 0) errs.push(`The stroke would start ${lenOut(-near)} ${lenU()} outside the bore. The cross hole must be at least ${lenOut(P.cross / 2 + CNC_CLEAR)} ${lenU()} deep (its radius + 5 mm), because the brush may only turn inside the bore.`);
+    if (P.depth - P.cross / 2 < CNC_FACE) errs.push(`The cross hole starts ${lenOut(Math.max(0, P.depth - P.cross / 2))} ${lenU()} below the bore entrance. The turning brush tip stays at least ${lenOut(CNC_FACE)} ${lenU()} inside the bore and has to pass the cross hole's near edge, so it must start at least ${lenOut(CNC_FACE)} ${lenU()} deep. Check the cross-hole depth: it is measured to its center.`);
     if (P.blind && P.bottom - 1 < P.depth + P.cross / 2) errs.push(`The bore bottom at ${lenOut(P.bottom)} ${lenU()} is too close to the cross hole. The brush tip has to pass the far edge of the cross hole (${lenOut(P.depth + P.cross / 2)} ${lenU()}) and still stop 1 mm above the bottom. Check both depths: the cross-hole depth is measured to its center.`);
     else if (whole && !P.blind && P.blen - 1 < P.depth + P.cross / 2) errs.push(`The bore is ${lenOut(P.blen)} ${lenU()} long, so it ends at or before the far edge of the cross hole (${lenOut(P.depth + P.cross / 2)} ${lenU()}). The brush tip has to pass that edge and still stay 1 mm inside the bore. Check the bore length and the cross-hole depth.`);
     if (sb) {
@@ -3870,7 +3874,7 @@ function cncContext(R, st) {
     if (P.cross >= P.main) errs.push('The cross hole must be smaller than the main bore.');
     else if (P.shape === 'X' && P.cross > 0.7 * P.main) errs.push(`For a hole that crosses on both sides, the cross hole should be at most 70% of the main bore (Ø${lenOut(0.7 * P.main)}).`);
   }
-  return { M, P, R, p, L, max, far, near, far0, near0, short, whole, end, fib, sb, shank, orbit, turns, errs, need, wet, rec, rpm, feed, own };
+  return { M, P, R, p, L, max, far, near, far0, near0, short, top, whole, end, fib, sb, shank, orbit, turns, errs, need, wet, rec, rpm, feed, own };
 }
 
 /* numbers in the program: mm, or inch when the guide is set to inches (the machine must then be in G20 / G70) */
@@ -3884,7 +3888,7 @@ function cncNums(C) {
     unit: isIn() ? 'INCH' : 'MM', len, feed, int,
     depth: len(P.depth), cross: len(P.cross), clear: len(CNC_CLEAR), rpm: int(rpm), fd: feed(fdv), strokes: int(P.strokes),
     entry: feed(M.entry), safe: len(M.safeZ), dwell: n(M.dwell, 1), max: int(C.max), bottom: P.blind ? len(P.bottom) : '0', L: len(C.L),
-    main: len(P.main), shape: P.shape === 'X' ? '1' : '0', grip: len(CNC_GRIP), one: len(1), top: len(1),
+    main: len(P.main), shape: P.shape === 'X' ? '1' : '0', grip: len(CNC_GRIP), face: len(CNC_FACE), one: len(1), top: len(1),
     orbit: len(C.orbit), turns: int(C.turns), sdia: len(R.dia), fib: len(C.fib), fib2: len(2), blen: len(P.blen || 0),
     title: C.sb ? 'UFIBER CROSS-HOLE DEBURRING - SURFACE BRUSH ON SHANK' : 'UFIBER CROSS-HOLE DEBURRING',
     eps: isIn() ? '0.0003' : '0.002',   // rounding slack: the page checks the exact sizes and blocks the program first
@@ -3894,6 +3898,7 @@ function cncNums(C) {
         : `Brush: ${R.sku} / ${R.desc} - D${R.dia} #${R.grit.grit} cross-hole`,
       `Main bore D${t(P.main)} - cross hole D${t(P.cross)} at Z-${t(P.depth)} - ${P.shape === 'X' ? 'crosses both sides' : 'T-hole'}${P.blind ? ` - blind bore, bottom Z-${t(P.bottom)}` : C.whole ? ` - through bore ${t(P.blen)} long` : ''}`,
       ...(C.short ? ['Cross hole near the bottom - the stroke ends 1 mm above the bottom - NOGA practice'] : []),
+      ...(C.top && !C.whole ? [`Cross hole near the entrance - the stroke turns back ${t(CNC_FACE)} ${isIn() ? 'in' : 'mm'} inside the bore`] : []),
       ...(C.whole ? [`WHOLE MAIN BORE: tip from Z-${t(C.near)} (all fibers inside the bore) to Z-${t(C.far)} (1 mm before the bore ${P.blind ? 'bottom' : 'exit'})`] : []),
       ...(C.orbit > 0 ? [`Orbit R${t(C.orbit)} around the bore axis - ${int(C.turns)} helical turns per stroke - brush edge ${t(P.main / 2 - C.orbit - R.dia / 2)} ${isIn() ? "in" : "mm"} off the wall at rest, the fibers spread to it`] : C.sb ? ['Strokes on the bore axis - the brush fills the bore'] : []),
       `${C.own ? 'Customer values' : 'UFIBER speeds calculator'}: ${int(rpm)} RPM - F${tf(fdv)} - stroke ${t(C.far - C.near)} - ${int(P.strokes)} strokes per direction - CW then CCW`,
@@ -3987,10 +3992,13 @@ ${C.whole ? `IF [#118 EQ 0] GOTO 6
 IF [-#121 LE [#119 + ${N.fib2}]] GOTO 6
 #121 = -[#119 + ${N.fib2}]         (Whole bore: near point with all fibers inside)
 N6
-` : ''}
+` : ''}IF [-#121 GE ${N.face}] GOTO 7
+#121 = -${N.face}          (Cross hole near the entrance: near point kept inside the bore)
+N7
+
 (--- SAFETY CHECKS ---)
 IF [#103 GT #109] THEN #3000 = 1 (RPM ABOVE BRUSH MAXIMUM)
-IF [#121 GT ${N.eps}] THEN #3000 = 2 (STROKE STARTS OUTSIDE THE BORE)
+IF [[#100 - #101/2] LT [${N.face} - ${N.eps}]] THEN #3000 = 2 (CROSS HOLE TOO CLOSE TO THE ENTRANCE)
 IF [-#120 LT [#100 + #101/2 - ${N.eps}]] THEN #3000 = 3 (BORE END TOO CLOSE TO THE CROSS HOLE)
 IF [-#120 GT [#111 - #114 + ${N.eps}]] THEN #3000 = 4 (REACH LONGER THAN BRUSH - GRIP)
 IF [#101 GE [#112 + ${N.eps}]] THEN #3000 = 5 (CROSS HOLE NOT SMALLER THAN MAIN BORE)
@@ -4093,10 +4101,13 @@ ENDIF
 IF (R118 == 1) AND (-R121 > R119 + ${N.fib2})
   R121 = -(R119 + ${N.fib2})     ; Whole bore: near point with all fibers inside
 ENDIF
-` : ''}
+` : ''}IF -R121 < ${N.face}
+  R121 = -${N.face}      ; Cross hole near the entrance: near point kept inside the bore
+ENDIF
+
 ; --- SAFETY CHECKS ---
 ${chk('R103 > R109', 'RPM ABOVE BRUSH MAXIMUM')}
-${chk(`R121 > ${N.eps}`, 'STROKE STARTS OUTSIDE THE BORE')}
+${chk(`R100 - R101/2 < ${N.face} - ${N.eps}`, 'CROSS HOLE TOO CLOSE TO THE ENTRANCE')}
 ${chk(`-R120 < R100 + R101/2 - ${N.eps}`, 'BORE END TOO CLOSE TO THE CROSS HOLE')}
 ${chk(`-R120 > R111 - R114 + ${N.eps}`, 'REACH LONGER THAN BRUSH - GRIP')}
 ${chk(`R101 >= R112 + ${N.eps}`, 'CROSS HOLE NOT SMALLER THAN MAIN BORE')}
@@ -4192,10 +4203,13 @@ VC120 = -[${P.blind ? 'VC110' : 'VC124'} - ${N.one}]        (Whole bore: far poi
 IF [-VC121 LE [VC119 + ${N.fib2}]] NCKW
 VC121 = -[VC119 + ${N.fib2}]       (Whole bore: near point with all fibers inside)
 NCKW
-` : ''}
+` : ''}IF [-VC121 GE ${N.face}] NCKF
+VC121 = -${N.face}        (Cross hole near the entrance: near point kept inside the bore)
+NCKF
+
 ( --- SAFETY CHECKS --- )
 IF [VC103 GT VC109] NER1
-IF [VC121 GT ${N.eps}] NER2
+IF [[VC100 - VC101/2] LT [${N.face} - ${N.eps}]] NER2
 IF [-VC120 LT [VC100 + VC101/2 - ${N.eps}]] NER3
 IF [-VC120 GT [VC111 - VC114 + ${N.eps}]] NER4
 IF [VC101 GE [VC112 + ${N.eps}]] NER5
@@ -4208,7 +4222,7 @@ IF [VC116 LT 1] NER8
 VC122 = [VC121 - VC120] / VC116      (Z per helical turn)
 ` : ''}GOTO NRUN
 ${err('NER1', 'RPM ABOVE BRUSH MAXIMUM')}
-${err('NER2', 'STROKE STARTS OUTSIDE THE BORE')}
+${err('NER2', 'CROSS HOLE TOO CLOSE TO THE ENTRANCE')}
 ${err('NER3', 'BORE END TOO CLOSE TO THE CROSS HOLE')}
 ${err('NER4', 'REACH LONGER THAN BRUSH - GRIP')}
 ${err('NER5', 'CROSS HOLE NOT SMALLER THAN MAIN BORE')}
@@ -4547,6 +4561,7 @@ function cncBody(R, st, tab) {
       ${ready ? `<div class="cnc-sum"><span>${fmtN(C.rpm)} RPM</span><span>F${feedOut(C.feed)} ${feedU()}</span><span>Stroke ${lenOut(C.far - C.near)} ${lenU()}${C.whole ? ' · whole bore' : ''}</span>${C.orbit > 0 ? `<span>Orbit R${lenOut(C.orbit)} · ${C.turns} turns per stroke</span>` : ''}<span>Tip Z${C.far > 0 ? '−' : ''}${lenOut(Math.abs(C.far))} ↔ Z${C.near > 0 ? '−' : '+'}${lenOut(Math.abs(C.near))}</span><span>${P.strokes}× CW, ${P.strokes}× CCW</span></div>` : ''}
       ${ready ? cncSimBlock(C) : ''}
       ${ready && C.short && !C.errs.length ? `<div class="callout note">${I.info}<div><b>Cross hole near the bottom</b>The bore bottom is only ${lenOut(P.bottom - P.depth - P.cross / 2)} ${lenU()} below the cross hole, so the stroke ends 1 mm above the bottom (Z−${lenOut(C.far)}), ${lenOut(C.far - P.depth - P.cross / 2)} ${lenU()} past the cross hole instead of NOGA's usual 5 mm. This is NOGA's practice for a cross hole at the end of a blind bore. Check the bottom depth on the part.</div></div>` : ''}
+      ${ready && C.top && !C.whole && !C.errs.length ? `<div class="callout note">${I.info}<div><b>Cross hole near the entrance</b>The cross hole starts only ${lenOut(P.depth - P.cross / 2)} ${lenU()} below the bore entrance, so the stroke turns back ${lenOut(CNC_FACE)} ${lenU()} inside the bore (Z−${lenOut(C.near)}) instead of 5 mm before the cross hole. The turning tip never reaches the entrance. Check the cross-hole depth on the part.</div></div>` : ''}
       ${C.errs.map(e => `<div class="callout warn">${I.warn}<div><b>Fix before running</b>${esc(e)} The program stops with an alarm.</div></div>`).join('')}
       ${ready ? `<pre class="cnc-code" id="cncCode" tabindex="0" aria-label="CNC program">${esc(cncProgram(C))}</pre>
       <div class="row" style="margin-top:10px"><button class="btn primary small" id="cncCopy"${C.errs.length ? ' disabled' : ''}>${I.copy} Copy program</button><button class="btn small" id="cncSave"${C.errs.length ? ' disabled' : ''}>Download ${esc(cncFileName(C))}</button><button class="btn small" id="cncLink" title="A link that opens this program, with the same part, speed, feed and controller">${I.link} Send link</button></div>

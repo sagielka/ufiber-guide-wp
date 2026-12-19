@@ -88,7 +88,7 @@ function run(code, ctrl) {
   return T;
 }
 
-const fails = []; let runs = 0, alarmsOk = 0, valid = 0, boundary = 0, shortRuns = 0, sbRuns = 0, orbitRuns = 0, wholeRuns = 0;
+const fails = []; let topRuns = 0, runs = 0, alarmsOk = 0, valid = 0, boundary = 0, shortRuns = 0, sbRuns = 0, orbitRuns = 0, wholeRuns = 0;
 const MAIN_CH = [3, 4, 5, 6, 7.5, 8, 9.5, 11, 12, 14, 16, 19.5], MAIN_SB = [20.5, 22, 25, 27.5, 28, 30, 33, 38, 42, 45, 50, 62, 75, 101, 120];
 /* a job above Ø20: any surface brush that fits (or, rarely, one that does not), and sometimes the customer's own orbit */
 function shankJob(st, R, main) {
@@ -128,7 +128,7 @@ for (let n = 0; n < +(process.env.N || 700); n++) {
     if (T.alarm && !pageErr) { fail('program alarms but the page said OK', { ctrl, units, alarm: T.alarm, P: C.P, rpm: C.rpm }); continue; }
     if (pageErr && !T.alarm) {
       // allowed only at an exact boundary (the page blocks copy and download there anyway)
-      const P = C.P, gaps = [P.blind ? (P.bottom - 1) - (P.depth + P.cross / 2) : 1, C.whole && !P.blind ? (P.blen - 1) - (P.depth + P.cross / 2) : 1, (C.L - 30) - C.far, C.near, P.main - P.cross, P.shape === 'X' ? 0.7 * P.main - P.cross : 1, C.max - C.rpm, C.sb ? P.main / 2 - C.orbit - R.dia / 2 : 1];
+      const P = C.P, gaps = [P.blind ? (P.bottom - 1) - (P.depth + P.cross / 2) : 1, C.whole && !P.blind ? (P.blen - 1) - (P.depth + P.cross / 2) : 1, (C.L - 30) - C.far, (P.depth - P.cross / 2) - 2, P.main - P.cross, P.shape === 'X' ? 0.7 * P.main - P.cross : 1, C.max - C.rpm, C.sb ? P.main / 2 - C.orbit - R.dia / 2 : 1];
       if (!gaps.some(g => Math.abs(g) < 0.01)) fail('page error with no program alarm', { ctrl, units, errs: C.errs, P }); else boundary++;
       continue;
     }
@@ -175,11 +175,14 @@ for (let n = 0; n < +(process.env.N || 700); n++) {
     // the stroke really crosses the whole intersection: 5 mm past each side, or (a blind bore with the
     // bottom close) past the far edge and ending 1 mm above the bottom
     const crossTop = -(C.P.depth - C.P.cross / 2) * k, crossBot = -(C.P.depth + C.P.cross / 2) * k;
-    if (!(near - crossTop >= 5 * k - tol)) fail('clearance near', { ctrl, near, crossTop });
+    // near side: 5 mm before the cross hole, or (a cross hole close to the entrance) 2 mm inside the bore, still past the near edge
+    if (C.top) { topRuns++; if (!(Math.abs(near - -2 * k) <= tol && near - crossTop >= -tol)) fail('near point by the entrance', { ctrl, units, near, crossTop }); }
+    else if (!(near - crossTop >= 5 * k - tol)) fail('clearance near', { ctrl, near, crossTop });
+    if (near > -2 * k + tol) fail('turning tip closer than 2 mm to the entrance', { ctrl, units, near });
     if (C.whole) {
       const end = C.P.blind ? C.P.bottom : C.P.blen;
       if (Math.abs(far - -(end - 1) * k) > tol || crossBot - far < -tol) fail('whole bore far point', { ctrl, units, far, end });
-      if (Math.abs(near - -Math.min(C.near0, C.fib + 2) * k) > tol) fail('whole bore near point', { ctrl, units, near, fib: C.fib });
+      if (Math.abs(near - -Math.max(2, Math.min(C.near0, C.fib + 2)) * k) > tol) fail('whole bore near point', { ctrl, units, near, fib: C.fib });
     } else if (C.short) { shortRuns++; if (!(crossBot - far >= -tol && Math.abs(far - -(C.P.bottom - 1) * k) <= tol && crossBot - far < 5 * k)) fail('short stroke', { ctrl, units, far, crossBot, bottom: C.P.bottom }); }
     else if (!(crossBot - far >= 5 * k - tol)) fail('clearance far', { ctrl, far, crossBot });
     // withdraw stopped: every move upward past near happens with spindle off
@@ -236,8 +239,9 @@ for (const bad of ['', 'c1', 'c2_M8', 'c1_M8<script>', 'c1_Mabc_C-1_D1e9_Kz_Q-3c
 E.APP.cncLinkMach = null;
 console.log({ links });
 if (!links) fail('no link round trips ran', {});
-console.log({ runs, valid, alarmsOk, boundary, shortRuns, sbRuns, orbitRuns, wholeRuns, fails: fails.length });
+console.log({ runs, valid, alarmsOk, boundary, shortRuns, topRuns, sbRuns, orbitRuns, wholeRuns, fails: fails.length });
 if (!shortRuns) fail('no shortened blind-bore strokes ran', {});
+if (!topRuns) fail('no strokes turned back by the entrance ran', {});
 if (!sbRuns || !orbitRuns || !wholeRuns) fail('no surface-brush, orbit or whole-bore programs ran', {}); fails.forEach(f => console.log('FAIL ' + f));
 // every safety alarm must be reachable in every controller (6 checks; SINUMERIK and OKUMA report them by text)
 const AKk = Object.keys(globalThis.AK || {});
