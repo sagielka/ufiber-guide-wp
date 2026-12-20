@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.10.5 – 2026-12-20
+- Search engines: the guide's own file
+  (/wp-content/plugins/noga-ufiber-guide/assets/app/ufiber-guide.html) is the
+  page inside the iframe, not a page of the site, but Google could index it on
+  its own (WhiteWeb found it, 20 Dec). It now carries `noindex, follow`, so that
+  address drops out of search results, every URL variant included. For Google
+  it also carries `indexifembedded`, so the guide can still count as content of
+  the noga.com page that embeds it. robots.txt stays as it is: Google has to
+  fetch the file to see the noindex.
+- The "Issues found in the source data" section is removed from Speeds & feeds.
+  It was NOGA's internal review of its own catalogue and web pages, shown to
+  every visitor.
+- The plugin zip no longer ships `src/` and `tests/`. Nothing on the site used
+  them, and everything in the plugin folder is public: the test .php files would
+  run if someone opened their address.
+
 ## 1.10.4 – 2026-12-19
 - Cross-hole speeds: the starting RPM is interpolated across the catalogue
   pilot-hole range of the chosen brush and grit (Ø3 5–7, Ø5 7–9 / #1200+ 8–10,
