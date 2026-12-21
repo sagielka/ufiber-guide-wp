@@ -3,16 +3,18 @@
 
     python3 tests/run.py
 
-Five things are checked, in the order that fails fastest:
+Six things are checked, in the order that fails fastest:
 
   1. PHP syntax, across the plugin.
-  2. The build: the shipped HTML must be exactly what src/ produces. This is the
+  2. Search engines: the guide's own address carries noindex, and NOGA's
+     internal review notes are not on the page.
+  3. The build: the shipped HTML must be exactly what src/ produces. This is the
      one that catches a change made to the generated file instead of the source.
-  3. The engine: reading a customer's words into a job, and turning that into an
+  4. The engine: reading a customer's words into a job, and turning that into an
      item number. Every case is a bug that reached someone.
-  4. The CNC programs: every generated cross-hole program is run in a small
+  5. The CNC programs: every generated cross-hole program is run in a small
      interpreter for its controller and checked against NOGA's cycle.
-  5. The browser: the page as a person meets it, with the site's AI endpoint
+  6. The browser: the page as a person meets it, with the site's AI endpoint
      mocked so nothing is sent anywhere.
 
 A missing php or playwright is reported as skipped rather than failed, so the
@@ -56,7 +58,25 @@ def php_syntax():
     results.append(('PHP syntax', bad == 0))
 
 
+def search_engines():
+    """The guide's own address must stay out of search results (WhiteWeb found it
+    indexed in Dec 2026), and NOGA's internal review notes must not be on the page."""
+    print('\n=== Guide kept out of search results')
+    html = (ROOT / 'assets/app/ufiber-guide.html').read_text(encoding='utf-8')
+    head = html[:html.find('</head>')]
+    problems = []
+    if '<meta name="robots" content="noindex, follow">' not in head:
+        problems.append('no robots noindex in <head>')
+    if '<meta name="googlebot" content="noindex, follow, indexifembedded">' not in head:
+        problems.append('no googlebot noindex/indexifembedded in <head>')
+    if 'Issues found in the source data' in html:
+        problems.append('the internal "Issues found in the source data" notes are back on the page')
+    print('\n'.join(problems) or 'noindex present, no internal notes')
+    results.append(('Guide kept out of search results', not problems))
+
+
 php_syntax()
+search_engines()
 run('Build matches the sources', [sys.executable, 'src/build.py', '--check'])
 run('Engine and reading', ['node', 'tests/engine.test.js'], skip_if_missing='node')
 run('CNC programs, simulated', ['node', 'tests/cnc_sim.test.js'], skip_if_missing='node')

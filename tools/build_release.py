@@ -94,7 +94,11 @@ def main():
         work = pathlib.Path(tmp) / SLUG
         shutil.copytree(src, work, ignore=shutil.ignore_patterns(
             ".DS_Store", "*.zip", "__pycache__", ".git", ".github", ".gitignore",
-            "tools", "dist", "README.md", "CHANGELOG.md"))
+            "tools", "dist", "README.md", "CHANGELOG.md",
+            # Not needed on the site, and everything in the plugin folder is public:
+            # src/ is the guide before the build, tests/ are scripts (its .php files
+            # would run if someone opened their address).
+            "src", "tests"))
 
         # 1. new app
         if a.app:

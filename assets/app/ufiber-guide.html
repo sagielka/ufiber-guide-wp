@@ -6,6 +6,12 @@
 <title>UFIBER Guide — tool and parameters for your application</title>
 <meta name="theme-color" content="#F5821F">
 <meta name="description" content="Tell UFIBER what you need to deburr or finish. Get the ceramic fiber tool, item number and starting machining parameters.">
+<!-- This file is the guide inside the iframe on noga.com pages, not a page of its own.
+     Keep its own address out of search results. Google may still index the guide as part
+     of the noga.com page that embeds it (indexifembedded). Do not block the folder in
+     robots.txt: Google has to fetch the file to see this. -->
+<meta name="robots" content="noindex, follow">
+<meta name="googlebot" content="noindex, follow, indexifembedded">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
 <style>:root{
@@ -1973,7 +1979,7 @@ const APP = {
   ws: null, rec: null, 
   fx: null, fixCtx: null, parsed: null, cbStep: 0, cbTimer: null,
 };
-const APP_VERSION = '1.10.4';      /* kept in step with the WordPress plugin by build_release.py */
+const APP_VERSION = '1.10.5';      /* kept in step with the WordPress plugin by build_release.py */
 const APP_BUILT = '2026-10-04';
 const newState = () => ({ task: null, feature: null, material: null, sub: null, burr: 'light', dims: {}, machine: { type: 'mc', maxRpm: null, iface: null, coolant: true, uneven: false }, override: {} });
 
@@ -5717,8 +5723,7 @@ function sfView() {
     <section class="panel sf-out" aria-live="polite" aria-label="Recommendation">${out}</section>
   </div>
   <section class="panel" style="margin-top:16px"><div class="panel-t"><h2>NOGA ${esc({ surface: 'Surface Brush', crosshole: 'Cross-Hole Brush', point: 'Point Brush', end: 'End Brush', disc: 'Ceramic Fiber Disc' }[S.fam])} table — ISO ${S.iso}</h2><span class="tiny">Tap a row to select it</span></div>${sfTable(S, rowsIso)}</section>
-  ${r.error ? '' : `<button class="sf-sticky" id="sfJump" aria-label="Jump to the recommendation"><span><b class="num">${esc(sku.sku)}</b> · <b class="num">${fmtN(r.rpm)}</b> RPM${r.feed != null ? ` · <b class="num">${feedOut(r.feed)}</b> ${feedU()}` : ''}</span><span class="small">Details ↑</span></button>`}
-  <details class="acc" style="margin-top:12px"><summary><span class="ic">${I.warn}</span>Issues found in the source data</summary><div class="body">${SF_DATA_NOTES}</div></details>`;
+  ${r.error ? '' : `<button class="sf-sticky" id="sfJump" aria-label="Jump to the recommendation"><span><b class="num">${esc(sku.sku)}</b> · <b class="num">${fmtN(r.rpm)}</b> RPM${r.feed != null ? ` · <b class="num">${feedOut(r.feed)}</b> ${feedU()}` : ''}</span><span class="small">Details ↑</span></button>`}`;
 }
 function sfTable(S, rows) {
   const cols = {
@@ -5730,20 +5735,6 @@ function sfTable(S, rows) {
   }[S.fam];
   return `<div class="scroll-x"><table class="tbl sf-tbl"><tr>${cols.map(c => `<th>${esc(c[0])}</th>`).join('')}</tr>${rows.map(r => `<tr data-sfrow="${r.id}" class="${r.id === S.row ? 'sel' : ''}" tabindex="0">${cols.map(c => `<td>${esc(c[1](r))}</td>`).join('')}</tr>`).join('')}</table></div><p class="tiny" style="margin:6px 0 0">Units: ${feedU()} and ${lenU()}. ${S.fam === 'crosshole' ? 'Cross-hole RPM depends on bore and grit — use the calculator above.' : ''}</p>`;
 }
-const SF_DATA_NOTES = `<p>Checked against the UFIBER catalogue, the four noga.com technical pages and the NOGA Cross-Hole RPM Advisor. Each item below is flagged in the results where it applies.</p><ul>
-<li><b>End Brush feed and engagement are a copy of the Surface Brush table.</b> All 41 rows match the Ø25–100 Surface Brush values exactly (e.g. 1,200–2,000 mm/min, 0.3–0.5 mm), while the Ø1–3 Point Brush table uses 250–500 mm/min and 0.03–0.10 mm. End Brush RPMs are the Surface Brush cutting speeds recalculated for Ø5.</li>
-<li><b>Polishing speeds for tool and hardened steels look inverted.</b> The Surface table gives H13 polishing 350–400 m/min vs 60–150 deburring, and HARDOX 500 200–320 vs 35–80. Every other row has similar or lower polishing speeds. This is also why the End Brush table shows "12,000 max." for those rows.</li>
-<li><b>Surface Brush page contradicts itself on RPM.</b> Its product table recommends 5,000–6,000 RPM for Ø25, but its own material cutting speeds give 2,200–4,000 RPM for steel and 380–890 RPM for Inconel. NOGA's catalogue tests ran Ø25 at 6,000 RPM on Inconel, titanium and steel.</li>
-<li><b>Cross-hole bore ranges differ between NOGA sources.</b> The catalogue and website give Ø3: 5–7, Ø5: 7–9 (coarse) / 8–10 (fine), Ø7: 9–14 / 10–20 mm. The RPM Advisor uses Ø3: 5–8, Ø5: 8–10, Ø7: 10–14 for all grits, so for a Ø7 or Ø9 bore it picks a different brush.</li>
-<li><b>RPM Advisor material grits disagree with the website tables</b> for plastics (#1000/#2000 vs #2000–#3000 / #3000–#6000) and aluminium finishing (#1000 vs #1200→#2000). It also offers cross-hole brushes for ceramics, glass and carbide, which the catalogue assigns to Ceramic Diamond Stones.</li>
-<li><b>RPM Advisor uses 300 mm/min feed for every material</b>; the website cross-hole table ranges from 200 (heat-resistant alloys) to 550 mm/min (aluminium polishing).</li>
-<li><b>Disc page:</b> the cutting-speed table gives about 2,500–4,200 RPM for a Ø19 disc in steel, while the safety section recommends 6,000–8,000 RPM.</li>
-<li><b>Diamond stone page contradicts itself on speed.</b> Every size table lists a 30,000 RPM minimum spindle speed, while the FAQ says no minimum is specified and that up to 30,000 RPM is enough for most work. It also describes the stone as stronger than resin-bond tools, yet the FAQ says the bond is epoxy resin.</li>
-<li><b>Floating damper page:</b> the BT40 holder uses an ER32UM collet (BT30: ER25UM), but the End-type spec lists a Ø6 mm tool shank capacity while UF8852 is listed with a Ø10 mm shank.</li>
-<li><b>NOGA's own case studies run outside the tables.</b> A Ø1.5 cross-hole brush ran in a Ø2.6 mm hole (catalogue minimum Ø3.5 mm) at 100 mm/min, and a Ø7 brush in 303 stainless ran 500 mm/min against a 250–350 mm/min table value. The app uses the tables, except in the Ø2.5–3.5 mm bore range where the case study is the only data.</li>
-<li><b>UFIBER AI Assistant:</b> its NOGA page is only a link to a separate site, which could not be opened from here, so nothing from it is used.</li>
-<li><b>Smaller page errors:</b> End Brush page calls the angled brush "45°" while the catalogue calls it "90° angled" (code UF-EB45); its 3D-model link is labelled "Point Type Brushes"; imperial values stop after row 3 of its table. Surface page lists the Ø40 clamping screw as M6×1.0×16 (UF0017); the catalogue says M6×1.0×8 (PC0044). The Surface table's unexplained asterisks (*) on some polishing speeds have no footnote.</li></ul>
-<p class="tiny">How this app resolves them: surface and cross-hole RPM follow the NOGA RPM Advisor method; cross-hole brush sizing follows the catalogue; feeds, depths, engagement and grits come from the website tables; hand-held point and end brushes run 1,000–3,000 RPM.</p>`;
 function sfText() {
   const S = APP.sf; const { r, row, sku, holder } = sfCompute(); if (r.error) return r.error;
   return [`UFIBER SPEEDS & FEEDS`, `Material: ${sfLabel(row)} (ISO ${row.iso})`, `Process: ${S.mode === 'polish' ? 'Polishing' : 'Deburring'}`, `Tool: ${sku.sku}  ${sku.desc}`, `Holder: ${holder}`, ``, `Start RPM: ${r.rpm} (range ${fmtR(r.rpmRange)}, max ${r.rpmMax})`, `Feed: ${r.feed != null ? r.feed + ' mm/min (table ' + fmtR(r.feedRange) + ')' : 'by hand'}`, `${r.engLabel}: ${r.family === 'crosshole' ? '5 mm past each side of the intersection' : r.eng != null ? r.eng + ' mm (table ' + fmtR(r.engRange) + ')' : 'light contact'}`, `Passes: ${r.passes}`, `Coolant: ${r.cool}`, ...(r.checks.length ? ['', 'DATA CHECK', ...r.checks.map(c => '- ' + c)] : []), '', `Source: ${r.source}. Starting values — validate on the actual component.`].join('\n');
