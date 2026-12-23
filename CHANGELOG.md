@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.10.6 – 2026-12-23
+- New tested application (NOGA field trial, Dec-2026): burrs on the top edges of
+  2.4 mm OD grooves on a case-hardened shaft (58–63 HRC), on a CNC lathe without
+  live tooling. The 45° End brush UF6150 was clamped stationary in the turret and
+  the shaft turned at 1,200 RPM; a radial plunge of 0.07 mm/rev to 0.7 mm left no
+  burr, six grooves in about 23 s. Brush life was not measured.
+- CNC lathe without live tooling: the guide no longer says "This needs a rotating
+  tool" for Surface and End brushes. NOGA lists both for lathes without milling,
+  and the trial above confirms it: the brush is clamped still and the part does
+  the turning. The setup says so, gives the steps for a stationary brush, states
+  that the table RPM and feed are for a rotating brush, and lowers the confidence
+  (one field trial, no NOGA table). Cross-hole, point and disc tools keep the
+  rotating-tool warning.
+- Narrow groove (under 5 mm), deburring: on a lathe without live tooling the guide
+  gives the 45° End brush across the groove, whose 90° tip sits on both top edges
+  at once. On other machines the point brush stays the first choice and the 45°
+  End brush across the groove is offered as an alternative for the top edges.
+
 ## 1.10.5 – 2026-12-20
 - Search engines: the guide's own file
   (/wp-content/plugins/noga-ufiber-guide/assets/app/ufiber-guide.html) is the
