@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.10.6 – 2026-12-24
+- On noga.com the section strip showed the word "undefined" beside CNC: it asked
+  for an icon that was never defined. CNC now has its icon. A browser check
+  covers every section in the strip, so a missing icon fails the build.
+
 ## 1.10.5 – 2026-12-20
 - Search engines: the guide's own file
   (/wp-content/plugins/noga-ufiber-guide/assets/app/ufiber-guide.html) is the
