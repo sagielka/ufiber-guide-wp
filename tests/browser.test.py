@@ -583,6 +583,18 @@ async def main():
                all(k == on == used for k, on, used in picked), picked)
             await page9.close()
 
+            # --- the embedded guide builds its own section strip; a missing icon printed the word "undefined" next to CNC ---
+            page10 = await ctx.new_page()
+            await page10.set_viewport_size({'width': 390, 'height': 844})
+            await page10.goto(url + '?embed=1&fit=1')
+            await page10.wait_for_timeout(1200)
+            tabs = await page10.evaluate("""() => [...document.querySelectorAll('#tabbar a')].map(a => ({
+                key: a.dataset.navk, text: a.textContent.trim(), label: a.querySelector('span').textContent, icon: !!a.querySelector('svg') }))""")
+            ok('embedded guide: every section in the strip has an icon and only its own label',
+               len(tabs) == 7 and all(t['icon'] and t['text'] == t['label'] for t in tabs),
+               [t for t in tabs if not t['icon'] or t['text'] != t['label']] or len(tabs))
+            await page10.close()
+
             ok('no page errors anywhere', not errors, errors[:2])
             await browser.close()
     finally:
