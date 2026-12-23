@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.10.7 – 2026-12-24
+- On noga.com the section strip showed the word "undefined" beside CNC: it asked
+  for an icon that was never defined. CNC now has its icon. A browser check
+  covers every section in the strip, so a missing icon fails the build.
+
 ## 1.10.6 – 2026-12-23
 - New tested application (NOGA field trial, Dec-2026): burrs on the top edges of
   2.4 mm OD grooves on a case-hardened shaft (58–63 HRC), on a CNC lathe without
