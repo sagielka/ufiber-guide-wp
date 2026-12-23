@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.10.8 – 2026-12-24
+- On a phone, inside the page on noga.com, Find and Speeds & feeds were wider
+  than the screen and cut off at the side (744 and 970 px of content in a
+  360–390 px frame). The guide now keeps every section inside its frame. A
+  browser check covers all seven sections at phone widths.
+
 ## 1.10.7 – 2026-12-24
 - On noga.com the section strip showed the word "undefined" beside CNC: it asked
   for an icon that was never defined. CNC now has its icon. A browser check
