@@ -225,7 +225,6 @@ function recommend(st) {
   const gsel = materialGrit(st);
 
   /* ---- hard blockers / out-of-scope signals ---- */
-  if (machine === 'lathe0') R.warnings.push({ t: 'This needs a rotating tool', d: 'UFIBER brushes cut only while they spin. On a lathe without live tooling, use a driven tool station, a dedicated spindle, or deburr off-line with the E-Pack.' });
   if (burr === 'heavy' && st.burrMm) {
     const x = st.burrMm / 0.2;
     R.warnings.push({ t: `A ${fmtMm(st.burrMm)} mm burr is too large for brushing alone`, d: `Ceramic fiber is built for small burrs, roughly ≤0.2 mm at the root${x >= 1.5 ? ` — this one is about ${Math.round(x)}× that` : ''}. Brushing it as it is will wear the brush fast and leave the burr folded over instead of removed. Remove most of it first (pre-machining, a back-chamfer or a deburring cutter such as NOGA UBURR), then use the brush for the final edge. If nothing else fits, test on one part and check the edge and brush wear before running a batch.` });
@@ -350,7 +349,13 @@ function recommend(st) {
     }
     if (!w || w >= 6.5) return finishSurface(R, st, 6, grit, mat, mode, machine, maxRpm, { groove: w });
     if (w >= 5.5) return finishEnd(R, st, grit, mat, mode, machine, maxRpm, false, { groove: w });
+    // Burrs on the two top edges of a narrow groove: the 90° tip of the Ø5 End brush is wider than the
+    // groove and seats on both edges at once. On a lathe without live tooling that is the tested
+    // set-up (NOGA-FT30: 2.4 mm grooves, 58–63 HRC shaft, brush stationary in the turret).
+    if (mode === 'deburr' && w < 5 && machine === 'lathe0' && !ov.family)
+      return finishEnd(R, st, grit, mat, mode, machine, maxRpm, true, { grooveEdges: w });
     const size = [1, 1.5, 2, 2.5, 3].filter(x => x <= w - 0.3).pop() || 1;
+    if (mode === 'deburr' && w < 5) R.alts.push({ label: '45° End brush across the groove', note: 'For burrs on the two top edges only: the 90° tip is wider than the groove and seats on both edges at once.', ov: { family: 'endAngled', grit } });
     return finishPoint(R, st, size, grit, mat, mode, machine, maxRpm, { groove: w });
   }
 
@@ -365,7 +370,10 @@ function recommend(st) {
       const size = ov.dia && POINT[ov.dia] ? ov.dia : ([1, 1.5, 2, 2.5, 3].filter(x => x <= (w || 3)).pop() || 1);
       return finishPoint(R, st, size, grit, mat, mode, machine, maxRpm);
     }
-    return finishEnd(R, st, grit, mat, mode, machine, maxRpm, fam === 'endAngled', { chamfer: feature === 'chamfer' });
+    // the 45° End brush picked for a narrow groove works on its two top edges (see GROOVE / SLOT)
+    const gw = Number(d.groove) || (Number(d.width) >= 1.5 ? Number(d.width) : null);
+    const grooveEdges = feature === 'groove' && fam === 'endAngled' && mode === 'deburr' && gw && gw < 5 ? gw : null;
+    return finishEnd(R, st, grit, mat, mode, machine, maxRpm, fam === 'endAngled', { chamfer: feature === 'chamfer', grooveEdges });
   }
 
   /* ======================================================
@@ -686,25 +694,29 @@ function finishEnd(R, st, grit, mat, mode, machine, maxRpm, angled, ctx = {}) {
   const q = G(grit); const k = skuEnd(grit, angled);
   R.family = angled ? 'endAngled' : 'end'; R.familyName = angled ? 'End Brush, 45° tip' : 'End Brush, flat'; R.dia = 5; R.grit = q; R.sku = k.sku; R.desc = k.desc;
   const hand = machine === 'hand';
-  R.holders.push(hand ? { role: 'Drive', sku: 'UF9999', desc: 'Portable E-Pack, 30,000 RPM max, forward/reverse' } : { role: 'Holding', sku: '—', desc: 'Ø3 mm shank collet; for robots add end-type floating damper UF8851' });
+  R.holders.push(hand ? { role: 'Drive', sku: 'UF9999', desc: 'Portable E-Pack, 30,000 RPM max, forward/reverse' } : machine === 'lathe0' ? { role: 'Holding', sku: '—', desc: 'Ø3 mm shank clamped in a fixed block or sleeve on the turret (not driven)' } : { role: 'Holding', sku: '—', desc: 'Ø3 mm shank collet; for robots add end-type floating damper UF8851' });
   const row = sfRowOf(st); R.sfRow = row.id;
   const SFe = sfEnd({ row, mode, hand, maxRpm });
   R.notes.push(...SFe.notes); R.dataChecks = SFe.checks;
   R.params = { rpm: SFe.rpm, rpmLo: SFe.rpmRange[0], rpmHi: SFe.rpmRange[1], rpmMax: MAX_RPM.end, feed: SFe.feed, feedRange: SFe.feedRange, engage: { label: hand ? 'Contact' : 'Engagement', value: hand ? 'Light' : SFe.eng, unit: hand ? '' : 'mm', note: hand ? 'Light, controlled contact.' : `NOGA table ${SFe.engRange[0]}–${SFe.engRange[1]} mm — start at the low end.` }, passes: SFe.passes, direction: 'Either', coolant: SFe.cool };
   const chamfer = angled && ctx.chamfer;
-  R.steps = chamfer
+  const still = machine === 'lathe0';
+  R.steps = still
+    ? ['Clamp the brush in a fixed block on the turret, like a turning tool: on the centre height, pointing radially at the part.', 'Start the main spindle. The brush does not rotate; the part does the cutting.', ctx.grooveEdges ? 'Position over the middle of the groove and feed in radially until the 90° tip touches both edges, then on to the engagement.' : 'Feed in radially until the brush touches the edge, then on to the engagement.', 'Stay for a short moment only (a few revolutions), then retract.', ctx.grooveEdges ? 'Move to the next groove and repeat.' : 'Move along the edge or to the next position and repeat.', 'Check the brush tip after the first parts and correct the tool offset as it wears.']
+    : chamfer
     ? ['Start rotation clear of the part.', 'Bring the 90° tip down onto the chamfer with light contact, moving as you touch on — never plunge and dwell.', 'Follow the chamfer. In a slot or pocket narrower than about 4 mm, run on the centreline: the tip seats in both chamfers at once, and at a round end it sits in the chamfer like a countersink.', 'Return pass in the opposite direction.', 'Lift off before stopping.']
-    : ['Start rotation clear of the part.', 'Bring the brush face onto the surface with light contact.', angled ? 'Use the pointed tip to reach into corners and along sharp edges.' : 'Move steadily along the edge or across the area.', 'Return pass in the opposite direction.', 'Lift off before stopping.'];
+    : ['Start rotation clear of the part.', 'Bring the brush face onto the surface with light contact.', ctx.grooveEdges ? 'Run along the middle of the groove: the 90° tip sits on both top edges at once.' : angled ? 'Use the pointed tip to reach into corners and along sharp edges.' : 'Move steadily along the edge or across the area.', 'Return pass in the opposite direction.', 'Lift off before stopping.'];
   R.why = [
     { t: `Why an End brush${angled ? ' (angled)' : ''}`, d: angled ? 'The 90° pointed tip gets into corners and tight recesses for selective deburring.' : 'Ø5 flat face gives even contact on small faces and edges — the go-to hand tool, also usable on CNC.' },
-    { t: 'Why Ø5', d: ctx.groove ? `Fits your ${ctx.groove} mm groove.` : 'End brushes come in one Ø5 size with high bending strength.' },
+    { t: 'Why Ø5', d: ctx.grooveEdges ? `Ø5 is wider than your ${ctx.grooveEdges} mm groove, so the 90° tip sits on both top edges at once instead of dropping into the groove.` : ctx.groove ? `Fits your ${ctx.groove} mm groove.` : 'End brushes come in one Ø5 size with high bending strength.' },
     ...(chamfer ? [{ t: 'Why the 45° tip on a chamfer', d: 'Its 90° point matches a 45° chamfer, so the fibers lie on the chamfer face instead of rolling over its edges. Keep the engagement low: on a small chamfer, more pressure rounds the edges before it improves the finish.' }] : []),
     { t: `Why #${grit}`, d: gritWhy(st, grit, mode) },
     { t: 'Why these speeds', d: hand ? 'NOGA limits hand-held end brushes to 1,000–3,000 RPM.' : `Low end of NOGA's End Brush table for ${sfLabel(row).toLowerCase()}. 12,000 RPM is the absolute maximum.` },
   ];
   R.watch = ['Max 12,000 RPM.', 'Not recommended with pneumatic tools.', 'The tip can be re-angled with a diamond disc on a lathe or spindle.'];
   R.alts.push({ label: angled ? 'Flat end brush' : '90° angled end brush', note: angled ? 'For broader flat areas.' : 'For corners and hard-to-reach spots.', ov: { family: angled ? 'end' : 'endAngled', grit } });
-  R.alts.push({ label: 'Point brush', note: 'For features under 5 mm.', ov: { family: 'point', grit, dia: 2 } });
+  R.alts.push({ label: 'Point brush', note: ctx.grooveEdges ? 'To work inside the groove (bottom and walls). Needs a rotating tool.' : 'For features under 5 mm.', ov: { family: 'point', grit, dia: 2 } });
+  if (ctx.grooveEdges) R.notes.push('This set-up deburrs the two top edges of the groove. The tip does not reach the groove bottom or walls.');
   if (chamfer) {
     R.watch.push('Measure the chamfer after brushing. If it grows or rounds, raise the feed and lower the engagement rather than changing to a coarser grit.');
     R.notes.push('The 45° tip covers chamfers up to about 2 mm. For a larger chamfer along an open edge, a surface brush may be faster: choose "External edge or contour".');
@@ -777,7 +789,19 @@ function matchCases(R, st, cases) {
   }).filter(x => x.s >= 6).sort((a, b) => b.s - a.s).slice(0, 3).map(x => x.c);
 }
 
+/* A lathe without live tooling. NOGA lists Surface and End brushes for lathes without milling:
+   the brush is clamped still and the turning part does the cutting. Tested in the field on a
+   hardened shaft (NOGA-FT30). Every other brush has to spin. */
+const LATHE0_STILL = ['end', 'endAngled', 'surface'];
+function lathe0Check(R) {
+  if (LATHE0_STILL.includes(R.family)) {
+    R.warnings.push({ t: 'Stationary brush: the part does the turning', d: 'On a lathe without live tooling, clamp the brush in the turret like a turning tool and let the part turn. The RPM and feed shown here are NOGA\'s values for a rotating brush and do not apply to this set-up. In NOGA\'s field trial on a hardened shaft (58–63 HRC) the shaft turned at 1,200 RPM and the 45° End brush fed in at 0.07 mm/rev to 0.7 mm: no burr was left on the groove edges. Brush life at that speed was not measured, so start at a lower shaft speed and check the brush tip after the first parts.' });
+    R.lower('medium', 'Speeds for a stationary brush on a lathe come from one field trial, not from a NOGA table.');
+  } else R.warnings.push({ t: 'This needs a rotating tool', d: 'This brush cuts only while it spins. On a lathe without live tooling, use a driven tool station, a dedicated spindle, or deburr off-line with the E-Pack. Surface and End brushes are the exception: they can be clamped stationary in the turret while the part turns.' });
+}
+
 function finalize(R, st) {
+  if (st.machine?.type === 'lathe0') lathe0Check(R);
   // live tools on lathes rarely reach machining-centre speeds; cross-hole and shank set-ups check this themselves
   const mt = st.machine?.type;
   if (isLathe(mt) && !st.machine?.maxRpm && !['crosshole', 'shank', 'diamond'].includes(R.family) && R.params?.rpm > LIVE_TOOL.typical[0])
