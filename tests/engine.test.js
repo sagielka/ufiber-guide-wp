@@ -727,6 +727,39 @@ We are facing horizontal and vertical line mark on chamfer of 0.17 x45.`;
   if (link) ok('a chamfer setup survives a share link', E.SHARE.decode(link)?.feature === 'chamfer', link);
 }
 
+/* ---- Hardened shaft, burrs on the edges of 2.4 mm OD grooves, CNC lathe without live tooling (Dec-2026) (1.10.6):
+   the guide said "This needs a rotating tool" and gave a point brush for inside the groove. NOGA's field trial
+   ran the 45° End brush stationary in the turret, the shaft turning, and left no burr (NOGA-FT30) ---- */
+{
+  const st = E.newState();
+  Object.assign(st, { task: 'deburr_mill', feature: 'groove', material: 'hardened', sub: 'gt55', dims: { groove: 2.4 } });
+  st.machine.type = 'lathe0';
+  const R = E.recommend(st);
+  ok('narrow groove edges on a lathe without live tooling get the 45° End brush', R.family === 'endAngled' && /^UF6\d50$/.test(R.sku) && /EB45/.test(R.desc), [R.family, R.sku, R.desc]);
+  ok('it no longer says a rotating tool is needed', !R.warnings.some(w => /needs a rotating tool/i.test(w.t)), R.warnings.map(w => w.t));
+  ok('it says the brush is stationary and the table speeds do not apply', R.warnings.some(w => /Stationary brush/.test(w.t) && /do not apply/.test(w.d) && /1,200 RPM/.test(w.d)), R.warnings);
+  ok('the holder is a fixed block on the turret, not a collet in a spindle', /turret/.test(R.holders[0].desc) && /not driven/.test(R.holders[0].desc), R.holders);
+  ok('the steps clamp the brush in the turret and plunge on the groove', /turret/.test(R.steps[0]) && R.steps.some(s => /both edges/.test(s)), R.steps);
+  ok('confidence is lowered: one field trial, no NOGA table', R.conf.level !== 'high' && R.conf.reasons.some(r => /field trial/.test(r)), R.conf);
+  const m = vm.runInContext('matchCases', ctx)(R, st, ctx.__CASES).map(c => c.id);
+  ok('the tested hardened-shaft groove case is listed first', m[0] === 'NOGA-FT30', m);
+  // a point brush has to spin: picking it on this lathe keeps the old warning
+  const P = E.recommend(Object.assign(E.newState(), st, { machine: st.machine, override: { family: 'point' } }));
+  ok('a point brush on the same lathe still needs a rotating tool', P.family === 'point' && P.warnings.some(w => /needs a rotating tool/i.test(w.t)), P.warnings.map(w => w.t));
+  // a cross-hole brush too
+  const X = E.recommend(Object.assign(E.newState(), { task: 'crosshole', material: 'carbon', dims: { main: 8, cross: 4 }, machine: { type: 'lathe0', maxRpm: null, iface: null, coolant: true, uneven: false } }));
+  ok('a cross-hole brush on a lathe without live tooling still needs a rotating tool', X.warnings.some(w => /needs a rotating tool/i.test(w.t)), [X.family, X.warnings.map(w => w.t)]);
+  // on a machining centre the same groove keeps the point brush and offers the End brush for the edges
+  const M = E.recommend(Object.assign(E.newState(), { task: 'deburr_mill', feature: 'groove', material: 'hardened', sub: 'gt55', dims: { groove: 2.4 } }));
+  ok('on a machining centre the groove keeps its point brush', M.family === 'point' && !M.warnings.some(w => /Stationary/.test(w.t)), [M.family, M.warnings.map(w => w.t)]);
+  ok('and offers the 45° End brush across the groove for the top edges', M.alts.some(a => /45° End brush across the groove/.test(a.label) && a.ov.family === 'endAngled'), M.alts.map(a => a.label));
+  const A = E.recommend(Object.assign(E.newState(), { task: 'deburr_mill', feature: 'groove', material: 'hardened', sub: 'gt55', dims: { groove: 2.4 }, override: { family: 'endAngled' } }));
+  ok('picking it runs the tip along the middle of the groove', A.family === 'endAngled' && A.steps.some(s => /middle of the groove/.test(s)), A.steps);
+  // a stationary surface brush on the lathe is also allowed (NOGA lists lathes without milling)
+  const S = E.recommend(Object.assign(E.newState(), { task: 'deburr_mill', feature: 'edge', material: 'carbon', machine: { type: 'lathe0', maxRpm: null, iface: null, coolant: true, uneven: false } }));
+  ok('a surface brush on a lathe without live tooling is a stationary set-up, not a blocker', S.family === 'surface' && S.warnings.some(w => /Stationary brush/.test(w.t)), [S.family, S.warnings.map(w => w.t)]);
+}
+
 /* ---- the cross-hole CNC program: same cycle in all four dialects, limits checked before download (1.7.0) ---- */
 {
   const job = (dims, cnc, machine) => { const st = E.newState(); Object.assign(st, { task: 'crosshole', feature: 'cross', material: 'stainless', sub: 'aust', dims, cnc: cnc || {} }); if (machine) st.machine.type = machine; return [E.recommend(st), st]; };
