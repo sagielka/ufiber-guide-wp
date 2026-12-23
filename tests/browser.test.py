@@ -595,6 +595,21 @@ async def main():
                [t for t in tabs if not t['icon'] or t['text'] != t['label']] or len(tabs))
             await page10.close()
 
+            # --- the embedded guide on a phone: no section may be wider than its frame (Find and Speeds were cut off at the side) ---
+            page11 = await ctx.new_page()
+            wide = []
+            for w in (360, 390, 700):
+                await page11.set_viewport_size({'width': w, 'height': 844})
+                for r in ('#/', '#/speeds', '#/cnc', '#/fix', '#/replace', '#/learn', '#/products'):
+                    await page11.goto('about:blank')
+                    await page11.goto(url + '?embed=1&fit=1' + r)
+                    await page11.wait_for_timeout(500)
+                    sw = await page11.evaluate('document.documentElement.scrollWidth')
+                    if sw > w + 1:
+                        wide.append((w, r, sw))
+            ok('embedded guide on a phone: every section fits the width of its frame', not wide, wide[:4])
+            await page11.close()
+
             ok('no page errors anywhere', not errors, errors[:2])
             await browser.close()
     finally:
